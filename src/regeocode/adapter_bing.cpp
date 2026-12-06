@@ -68,6 +68,11 @@ BingAdapter::parse_response(const std::string &response_body) const {
             result.attributes[key] = val.get<bool>() ? "true" : "false";
           }
         }
+
+        // 4. Normalized details shared by all geocoding adapters
+        result.attributes["country"] = first_string(addr, {"country"});
+        result.attributes["state"] = first_string(addr, {"countrySubdivision"});
+        result.attributes["city"] = first_string(addr, {"municipality"});
       }
 
       // Optional: Get position from root object of hit, if necessary
