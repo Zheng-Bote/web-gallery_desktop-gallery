@@ -687,6 +687,36 @@ No configuration required.</translation>
         <source>Map View</source>
         <translation>Map View</translation>
     </message>
+    <message>
+        <source>Remove Album...</source>
+        <translation>Remove Album...</translation>
+    </message>
+    <message>
+        <source>Remove Album</source>
+        <translation>Remove Album</translation>
+    </message>
+    <message>
+        <source>Album removed.</source>
+        <translation>Album removed.</translation>
+    </message>
+    <message>
+        <source>Updating database...</source>
+        <translation>Updating database...</translation>
+    </message>
+    <message>
+        <source>Database update failed.</source>
+        <translation>Database update failed.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Do you really want to remove %n album(s) including all subfolders from the navigation and the database?
+Files on disk are not deleted.</source>
+        <translation>
+            <numerusform>Do you really want to remove %n album including all subfolders from the navigation and the database?
+Files on disk are not deleted.</numerusform>
+            <numerusform>Do you really want to remove %n albums including all subfolders from the navigation and the database?
+Files on disk are not deleted.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>MapWindow</name>

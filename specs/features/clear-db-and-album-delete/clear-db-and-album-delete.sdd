@@ -1,0 +1,58 @@
+Spec: Feature Full Cache Reset & Album Removal
+
+Purpose:
+  Let the user reset the whole image index including the folder navigation, and remove selected albums (folder subtrees) from the navigation and the image index.
+
+Platform: C++26 (Linux) / C++23 (Windows, macOS), Qt6
+
+References:
+  ../../../desktop-gallery.sdd
+  ../persistent-sqlite-index/persistent-sqlite-index.sdd
+  ../sqlite-concurrency-indexer-sync/sqlite-concurrency-indexer-sync.sdd
+
+Owns:
+  ./**
+
+Can modify:
+  /include/DatabaseManager.hpp
+  /src/DatabaseManager.cpp
+  /include/MainWindow.hpp
+  /src/MainWindow.cpp
+  /i18n/gallery_de.ts
+  /i18n/gallery_en.ts
+  /CHANGELOG.md
+
+Must:
+  Clearing the database cache removes every row of `images`, resets its `AUTOINCREMENT` sequence, compacts the file with `VACUUM`, empties the folder navigation and the gallery view.
+  The folder navigation supports extended selection and offers a context menu action to remove the selected albums after a confirmation dialog.
+  Removing an album removes its navigation node with all child nodes and every `images` row whose `folder_path` equals the album path or lies below it.
+  When a selected album is a descendant of another selected album, only the ancestor is processed.
+  Database maintenance runs on a worker thread with a dedicated SQLite connection using `busy_timeout`, and refreshes the gallery model on the GUI thread afterwards.
+  Any active @ImageIndexer is cancelled before database maintenance starts.
+
+Must not:
+  Delete, move, or modify image files or folders on disk.
+  Delete or recreate the `gallery_cache.db` file.
+
+Tasks:
+  [x] #1 Make @DatabaseManager.clearDatabase worker-safe with sequence reset and `VACUUM`, and add @DatabaseManager.deleteFolders.
+  [x] #2 Clear the folder navigation and run cache clearing asynchronously in @MainWindow.
+  [x] #3 Add extended selection and the album removal context menu to the folder navigation in @MainWindow.
+  [x] #4 Add new UI strings to /i18n/gallery_de.ts and /i18n/gallery_en.ts.
+  [x] #5 Verify compilation via `cmake --build build`.
+
+Done when:
+  `cmake --build build` succeeds and both scenarios hold.
+
+Scenario: clear database cache
+  Given folders are loaded in the navigation and indexed in `images`
+  When the user confirms Settings, Clear Database Cache
+  Then `images` is empty
+  And the navigation and gallery are empty
+
+Scenario: remove album with subfolders
+  Given a recursively loaded album with subfolders
+  When the user selects the album, chooses Remove Album and confirms
+  Then the album node and its child nodes disappear from the navigation
+  And no `images` row with a `folder_path` inside the album remains
+  And the image files on disk are unchanged

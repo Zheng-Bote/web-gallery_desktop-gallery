@@ -7,6 +7,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+
+- **Remove Album:** The folder navigation supports multi-selection and a **Remove Album...** context menu action (with confirmation) that removes the selected albums including all subfolders from the navigation and their image entries from the SQLite cache. Files on disk are not touched.
+
+### Changed
+
+- **Clear Database Cache:** Now also empties the folder navigation, resets the `AUTOINCREMENT` sequence, compacts the database via `VACUUM`, and runs off the GUI thread on a dedicated SQLite connection.
+
 ## [1.2.0] - 2026-10-31
 
 ### Added

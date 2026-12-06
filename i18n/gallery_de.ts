@@ -711,6 +711,36 @@ Keine Konfiguration erforderlich.</translation>
         <source>Map View</source>
         <translation>Kartenansicht</translation>
     </message>
+    <message>
+        <source>Remove Album...</source>
+        <translation>Album entfernen...</translation>
+    </message>
+    <message>
+        <source>Remove Album</source>
+        <translation>Album entfernen</translation>
+    </message>
+    <message>
+        <source>Album removed.</source>
+        <translation>Album entfernt.</translation>
+    </message>
+    <message>
+        <source>Updating database...</source>
+        <translation>Datenbank wird aktualisiert...</translation>
+    </message>
+    <message>
+        <source>Database update failed.</source>
+        <translation>Aktualisierung der Datenbank fehlgeschlagen.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Do you really want to remove %n album(s) including all subfolders from the navigation and the database?
+Files on disk are not deleted.</source>
+        <translation>
+            <numerusform>Möchten Sie %n Album inklusive aller Unterordner wirklich aus der Navigation und der Datenbank entfernen?
+Dateien auf der Festplatte werden nicht gelöscht.</numerusform>
+            <numerusform>Möchten Sie %n Alben inklusive aller Unterordner wirklich aus der Navigation und der Datenbank entfernen?
+Dateien auf der Festplatte werden nicht gelöscht.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>MapWindow</name>

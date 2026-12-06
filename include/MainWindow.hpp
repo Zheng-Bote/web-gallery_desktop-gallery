@@ -39,6 +39,7 @@
 #include <QStandardItemModel>
 #include <QTranslator>
 #include <QTreeView>
+#include <functional>
 
 #include "rz_metadata.hpp"
 
@@ -86,6 +87,8 @@ private slots:
   void onIndexerFinished();
 
   void showContextMenu(const QPoint &pos);
+  void showFolderContextMenu(const QPoint &pos);
+  void removeSelectedAlbums();
   void exportSelectedToWebP();
   void exportSelectedToAvif();
 
@@ -135,6 +138,17 @@ private:
 
   void addFolderToTree(const QString &path, bool recursive);
   void addSubfoldersRecursively(const QString &path, QStandardItem *parentItem);
+
+  /**
+   * @brief Run a database maintenance job on a worker thread.
+   *
+   * Cancels an active indexer first and refreshes the gallery model on the
+   * GUI thread once the job has finished.
+   *
+   * @param job Blocking database job; returns true on success.
+   * @param doneMessage Status bar text shown on success.
+   */
+  void runDbMaintenance(std::function<bool()> job, const QString &doneMessage);
 
   QList<QString> getSelectedFilePaths();
 
