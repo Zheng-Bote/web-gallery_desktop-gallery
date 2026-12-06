@@ -1,0 +1,89 @@
+Spec: Feature Encrypted Geocoding Configuration Editor
+
+Purpose:
+  Let the user edit the `type = geocoding` API entries of the regeocode configuration in a dialog, and keep that configuration encrypted on disk at a user-chosen location.
+
+Platform: C++26 (Linux) / C++23 (Windows, macOS), Qt6
+
+References:
+  ../../../desktop-gallery.sdd
+  ../async-regeocode-and-webp-export/async-regeocode-and-webp-export.sdd
+
+Owns:
+  ./**
+
+Can modify:
+  /include/EncryptedConfig.hpp
+  /src/EncryptedConfig.cpp
+  /include/GeocodingConfigDialog.hpp
+  /src/GeocodingConfigDialog.cpp
+  /include/regeocode/adapter_registry.hpp
+  /src/regeocode/adapter_registry.cpp
+  /include/regeocode/re_geocode_core.hpp
+  /src/regeocode/re_geocode_core.cpp
+  /include/MainWindow.hpp
+  /src/MainWindow.cpp
+  /CMakeLists.txt
+  /i18n/gallery_de.ts
+  /i18n/gallery_en.ts
+  /data/re-geocode.ini_example
+  /CHANGELOG.md
+
+Must:
+  The Settings menu offers a Geocoding entry that opens the configuration editor.
+  The editor lists every section whose effective type is `geocoding` as one row, and lets the user add and remove any number of rows.
+  Each row shows the section name read-only and edits `Adapter`, `Provider`, `URI`, `API-Key`, `daily-limit`, `timeout` and `slowdown`; the API key is masked unless being edited.
+  `Adapter` is the user's non-empty free-text name of the entry.
+  The section name of a new entry is derived once from `Adapter` (lowercase `a-z`, `0-9`, `_`), made unique with a numeric suffix, and never changes afterwards.
+  `Provider` selects the response adapter and accepts only names offered by @regeocode::adapter_names for type `geocoding`.
+  A section without `Provider` uses its `Adapter` value as provider.
+  `slowdown` is the minimum number of whole seconds between two requests to the same API entry, also across parallel lookups; it defaults to `1`, and `0` disables the delay.
+  The slowdown wait blocks only the worker thread performing the lookup.
+  Sections of other types are preserved unchanged when saving.
+  Strategy lists in `[strategies]` drop removed geocoding sections.
+  The editor can open an encrypted configuration, import a plaintext INI, and save to a user-chosen path.
+  Encrypted files use AES-256-GCM with a 256-bit key derived from the password by Argon2id with a random 16-byte salt and a random 12-byte nonce per save; the file header is authenticated as additional data.
+  Decryption with a wrong password or a modified file fails without producing any configuration.
+  Argon2id parameters read from a file are bounded before use.
+  Key derivation, encryption and decryption run off the GUI thread.
+  The decrypted configuration and its password stay in memory for the session only; the settings file stores only the path of the encrypted configuration.
+  The address lookup uses only the decrypted in-memory configuration and asks for the password once per session when a configuration path is set.
+
+Must not:
+  Write the plaintext configuration, the password or the derived key to disk.
+  Use a plaintext INI file for the address lookup.
+  Maintain the list of available response adapters anywhere but /src/regeocode/adapter_registry.cpp.
+
+Depends on:
+  OpenSSL `>= 3.2` for Argon2id and AES-256-GCM.
+
+Tasks:
+  [x] #1 Add @EncryptedConfig with Argon2id key derivation and AES-256-GCM encryption.
+  [x] #2 Let @regeocode::ConfigLoader parse configuration content from memory.
+  [x] #3 Add @GeocodingConfigDialog with dynamic rows, open, import and save.
+  [x] #4 Replace the plaintext INI path action with the Geocoding entry and use the session configuration in the address lookup in @MainWindow.
+  [x] #5 Link OpenSSL and register the new files in /CMakeLists.txt.
+  [x] #6 Add new UI strings to /i18n/gallery_de.ts and /i18n/gallery_en.ts.
+  [x] #7 Verify compilation via `cmake --build build` and the encryption round trip.
+  [x] #8 Register response adapters only in @regeocode::create_adapters and read provider names from @regeocode::adapter_names.
+  [x] #9 Enforce the per-API `slowdown` in @regeocode::ReverseGeocoder and edit it in @GeocodingConfigDialog.
+
+Done when:
+  `cmake --build build` succeeds and all scenarios hold.
+
+Scenario: save and reopen
+  Given the user imported a plaintext INI and edited a geocoding row
+  When the user saves with a password and reopens the file with the same password
+  Then the edited row and all non-geocoding sections are present
+
+Scenario: wrong password
+  Given an encrypted configuration
+  When the user opens it with a wrong password
+  Then an error is shown
+  And the session configuration is unchanged
+
+Scenario: lookup after restart
+  Given an encrypted configuration path is stored in the settings
+  When the user starts an address lookup in a new session
+  Then the password is requested once
+  And the lookup uses the decrypted configuration
