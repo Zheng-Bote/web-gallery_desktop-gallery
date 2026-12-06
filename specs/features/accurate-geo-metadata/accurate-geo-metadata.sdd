@@ -6,6 +6,7 @@ Purpose:
 Platform: C++26 (Linux) / C++23 (Windows, macOS), Qt6
 
 References:
+  ../geonames-country-info/geonames-country-info.sdd
   ../../../desktop-gallery.sdd
   ../geocoding-config-editor/geocoding-config-editor.sdd
   ../async-regeocode-and-webp-export/async-regeocode-and-webp-export.sdd
@@ -39,7 +40,8 @@ Must:
   Geocoding adapters expose the English or local `country`, `state` and `city` of a response as attributes.
   The dual-language lookup keeps the attributes of the English and of the local-language response.
   Address fields: `Xmp.dc.AddressEnglish` and `Xmp.dc.AddressLocal` hold the formatted English and local address; `Xmp.dc.CountryCode` holds the upper-case country code.
-  Country fields come from the bundled /resources/data/countries.json by country code: `Xmp.photoshop.Country` (`name.common`), `Cca2`, `Cca3`, `Capital` (first capital), `Continent` (`region`), and `FlagUnicode` (`emojiUnicode` from /resources/data/emoji_flags.json).
+  Country fields come from the bundled /resources/data/countries.json by country code: `Xmp.photoshop.Country` (`name.common`), `Cca2`, `Cca3`, `Capital` (first capital), and `FlagUnicode` (`emojiUnicode` from /resources/data/emoji_flags.json).
+  `Xmp.photoshop.Continent` comes from the GeoNames country info (see ../geonames-country-info/geonames-country-info.sdd).
   `Xmp.photoshop.CountryCode` and `Iptc.Application2.CountryCode` hold the upper-case country code.
   English details fill `Xmp.photoshop.State`, `Xmp.photoshop.City`, `Iptc.Application2.ProvinceState`, `Iptc.Application2.City` and `Iptc.Application2.CountryName`.
   Local details fill `Xmp.photoshop.CountryLocal`, `Xmp.photoshop.StateLocal` and `Xmp.photoshop.CityLocal`.

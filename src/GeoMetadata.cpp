@@ -30,7 +30,8 @@ struct Country {
   QString name;        ///< name.common
   QString cca3;        ///< ISO 3166-1 alpha-3
   QString capital;     ///< First capital
-  QString region;      ///< Region, written as continent
+  QString continent;   ///< Continent name from GeoNames, e.g. "Europe"
+  QString language;    ///< Main spoken language from GeoNames, e.g. "de"
   QString flagUnicode; ///< Flag code points, e.g. "U+1F1E9 U+1F1EA"
 };
 
@@ -41,6 +42,44 @@ QJsonDocument readJson(const QString &path) {
     return {};
   }
   return QJsonDocument::fromJson(file.readAll());
+}
+
+/// English names of the GeoNames continent codes.
+QString continentName(const QString &code) {
+  static const QHash<QString, QString> names = {
+      {"AF", "Africa"},        {"AN", "Antarctica"}, {"AS", "Asia"},
+      {"EU", "Europe"},        {"NA", "North America"},
+      {"OC", "Oceania"},       {"SA", "South America"}};
+  return names.value(code);
+}
+
+/// Language tag for the lookup: the primary subtag ("de-CH" -> "de"),
+/// except Chinese, where the region selects the script ("zh-TW").
+QString lookupLanguage(const QString &tag) {
+  if (tag.startsWith("zh-"))
+    return tag;
+  return tag.section('-', 0, 0).toLower();
+}
+
+/// Adds continent and language from GeoNames countryInfo.txt
+/// (tab-separated; column 0 ISO, 8 continent, 15 languages).
+void addGeoNames(QHash<QString, Country> &out) {
+  QFile file(":/resources/data/countryInfo.txt");
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    qWarning() << "[GeoMetadata] Cannot read" << file.fileName();
+    return;
+  }
+  while (!file.atEnd()) {
+    const QString line = QString::fromUtf8(file.readLine()).trimmed();
+    if (line.isEmpty() || line.startsWith('#'))
+      continue;
+    const QStringList cols = line.split('\t');
+    if (cols.size() < 16)
+      continue;
+    Country &country = out[cols[0].toUpper()];
+    country.continent = continentName(cols[8]);
+    country.language = lookupLanguage(cols[15].section(',', 0, 0).trimmed());
+  }
 }
 
 /// Country data indexed by upper-case alpha-2 code, loaded once.
@@ -56,8 +95,9 @@ const QHash<QString, Country> &countries() {
       out.insert(cca2, {o["name"].toObject()["common"].toString(),
                         o["cca3"].toString(),
                         o["capital"].toArray().first().toString(),
-                        o["region"].toString(), QString()});
+                        QString(), QString(), QString()});
     }
+    addGeoNames(out);
     const QJsonObject flags =
         readJson(":/resources/data/emoji_flags.json").object();
     for (auto it = flags.begin(); it != flags.end(); ++it) {
@@ -92,7 +132,7 @@ RzMetadata::DefaultMetaStruct build(const QJsonObject &result,
       xmp["Xmp.photoshop.Cca2"] = code;
       xmp["Xmp.photoshop.Cca3"] = it->cca3;
       xmp["Xmp.photoshop.Capital"] = it->capital;
-      xmp["Xmp.photoshop.Continent"] = it->region;
+      xmp["Xmp.photoshop.Continent"] = it->continent;
       xmp["Xmp.photoshop.FlagUnicode"] = it->flagUnicode;
     }
   }
@@ -116,6 +156,10 @@ RzMetadata::DefaultMetaStruct build(const QJsonObject &result,
 
   xmp["Xmp.photoshop.Timezone"] = timezone;
   return meta;
+}
+
+QString localLanguage(const QString &countryCode) {
+  return countries().value(countryCode.toUpper()).language;
 }
 
 QStringList managedKeys() {

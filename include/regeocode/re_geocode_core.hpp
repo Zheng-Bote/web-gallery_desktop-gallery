@@ -17,6 +17,7 @@
 #pragma once
 
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -85,7 +86,18 @@ public:
       std::unique_ptr<HttpClient> http_client = std::make_unique<HttpClient>(),
       const std::string &quota_file_path = "quota_status.json");
 
-  // ... (Rest of methods remain the same) ...
+  /// Maps a country code (e.g. "DE") to the language of the local lookup.
+  using LanguageResolver = std::function<std::string(const std::string &)>;
+
+  /**
+   * @brief Replace the built-in country-to-language table.
+   *
+   * Without a resolver (or when it returns an empty string) the built-in
+   * table is used. Set it before starting lookups; it must be thread-safe.
+   * @param resolver The resolver.
+   */
+  void set_language_resolver(LanguageResolver resolver);
+
 
   /**
    * @brief Performs reverse geocoding using a specific API.
@@ -147,6 +159,7 @@ public:
 
 private:
   std::unordered_map<std::string, ApiConfig> configs_;
+  LanguageResolver language_resolver_;
   std::unordered_map<std::string, ApiAdapterPtr> adapters_;
   std::unique_ptr<HttpClient> http_client_;
 
