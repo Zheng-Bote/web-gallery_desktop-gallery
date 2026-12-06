@@ -76,8 +76,14 @@ Configuration ConfigLoader::load() const {
     throw std::runtime_error("INI file not found: " + ini_path_);
   }
 
+  std::stringstream content;
+  content << test.rdbuf();
+  return parse(content.str());
+}
+
+Configuration ConfigLoader::parse(const std::string &ini_content) {
   ini::IniFile ini;
-  ini.load(ini_path_);
+  ini.decode(ini_content);
 
   Configuration result_config; // The result object
 
@@ -131,8 +137,12 @@ Configuration ConfigLoader::load() const {
     cfg.uri_template = section["URI"].as<std::string>();
     cfg.api_key = section["API-Key"].as<std::string>();
 
-    if (section.count("Adapter") != 0) {
-      cfg.adapter = section["Adapter"].as<std::string>();
+    // "Provider" selects the response adapter; "Adapter" is the user's
+    // display name. Legacy files without "Provider" used "Adapter" for it.
+    const char *adapterKey =
+        section.count("Provider") != 0 ? "Provider" : "Adapter";
+    if (section.count(adapterKey) != 0) {
+      cfg.adapter = section[adapterKey].as<std::string>();
       if (!cfg.adapter.empty() && cfg.adapter.front() == '"' &&
           cfg.adapter.back() == '"' && cfg.adapter.size() >= 2) {
         cfg.adapter = cfg.adapter.substr(1, cfg.adapter.size() - 2);
@@ -146,6 +156,10 @@ Configuration ConfigLoader::load() const {
     } else {
       cfg.timeout = 10;
     }
+
+    cfg.slowdown = section.count("slowdown") != 0
+                       ? section["slowdown"].as<long>()
+                       : 1;
 
     result_config.apis.emplace(sectionName, std::move(cfg));
   }
@@ -169,6 +183,23 @@ ReverseGeocoder::ReverseGeocoder(
   for (auto &a : adapters) {
     adapters_.emplace(a->name(), std::move(a));
   }
+}
+
+void ReverseGeocoder::throttle(const ApiConfig &cfg) const {
+  if (cfg.slowdown <= 0)
+    return;
+  using Clock = std::chrono::steady_clock;
+  Clock::time_point slot;
+  {
+    std::lock_guard lock(throttle_mutex_);
+    const auto now = Clock::now();
+    const auto it = last_request_.find(cfg.name);
+    slot = it == last_request_.end()
+               ? now
+               : std::max(now, it->second + std::chrono::seconds(cfg.slowdown));
+    last_request_[cfg.name] = slot;
+  }
+  std::this_thread::sleep_until(slot);
 }
 
 // ... (Rest of file remains exactly same as before, reverse_geocode etc.) ...
@@ -200,6 +231,7 @@ ReverseGeocoder::reverse_geocode(const Coordinates &coords,
   inja::Environment env;
   std::string url = env.render(cfg.uri_template, params);
 
+  throttle(cfg);
   auto resp = http_client_->get(url, cfg.timeout);
 
   if (resp.status_code < 200 || resp.status_code >= 300) {

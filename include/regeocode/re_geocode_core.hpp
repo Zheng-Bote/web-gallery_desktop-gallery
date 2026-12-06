@@ -16,7 +16,9 @@
 
 #pragma once
 
+#include <chrono>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -44,10 +46,11 @@ struct ApiConfig {
   std::string name;         ///< API name.
   std::string uri_template; ///< URI template for requests.
   std::string api_key;      ///< API Key.
-  std::string adapter;      ///< Adapter name.
+  std::string adapter;      ///< Response adapter (INI key Provider).
   std::string type;         ///< API type.
   long timeout = 10;        ///< Request timeout in seconds.
   long daily_limit = 0;     ///< Daily request limit.
+  long slowdown = 1;        ///< Minimum seconds between two requests.
 };
 
 // NEW: Container for the entire config result
@@ -61,6 +64,13 @@ public:
   explicit ConfigLoader(std::string ini_path);
   // CHANGE: Returns Configuration struct instead of just the map
   Configuration load() const;
+
+  /**
+   * @brief Parse a configuration from INI content held in memory.
+   * @param ini_content The INI text.
+   * @return The parsed configuration.
+   */
+  static Configuration parse(const std::string &ini_content);
 
 private:
   std::string ini_path_;
@@ -141,6 +151,18 @@ private:
   std::unique_ptr<HttpClient> http_client_;
 
   mutable QuotaManager quota_manager_;
+
+  /**
+   * @brief Wait until the API's slowdown interval since its last request has
+   * passed, and reserve the next request slot. Thread-safe; blocks the
+   * calling (worker) thread.
+   * @param cfg Configuration of the API.
+   */
+  void throttle(const ApiConfig &cfg) const;
+
+  mutable std::mutex throttle_mutex_;
+  mutable std::unordered_map<std::string, std::chrono::steady_clock::time_point>
+      last_request_;
 };
 
 } // namespace regeocode

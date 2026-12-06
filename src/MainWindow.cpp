@@ -19,17 +19,15 @@
  */
 #include "DatabaseManager.hpp"
 #include "DefaultMetaWidget.hpp"
+#include "EncryptedConfig.hpp"
+#include "GeocodingConfigDialog.hpp"
 #include "ImageIndexer.hpp"
 #include "LoginDialog.hpp"
 #include "MainWindow.hpp"
 #include "MapWindow.hpp"
 #include "ThumbnailDelegate.hpp"
 #include "picture_widget.h"
-#include "regeocode/adapter_bing.hpp"
-#include "regeocode/adapter_geonames_timezone.hpp"
-#include "regeocode/adapter_google.hpp"
-#include "regeocode/adapter_nominatim.hpp"
-#include "regeocode/adapter_opencage.hpp"
+#include "regeocode/adapter_registry.hpp"
 #include "regeocode/re_geocode_core.hpp"
 #include "rz_config.hpp"
 #include "rz_photo.hpp"
@@ -118,7 +116,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   qDebug() << "[Init] Settings Path:" << iniPath;
 
   // Regeocode-INI Pfad aus Settings laden
-  m_regeocodeIniPath = m_settings->value("Regeocode/iniPath", "").toString();
+  m_regeocodeConfigPath =
+      m_settings->value("Regeocode/configPath", "").toString();
 
   // Network
   m_netManager = new QNetworkAccessManager(this);
@@ -247,22 +246,9 @@ void MainWindow::createMenu() {
           &MainWindow::openSettingsDialog);
 
   // Regeocode-INI Pfad konfigurieren
-  regeocodeIniAct = settingsMenu->addAction(tr("Set Regeocode INI Path..."));
-  connect(regeocodeIniAct, &QAction::triggered, this, [this]() {
-    QString currentPath =
-        m_regeocodeIniPath.isEmpty()
-            ? QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
-            : m_regeocodeIniPath;
-    QString iniPath = QFileDialog::getOpenFileName(
-        this, tr("Select desktop-gallery_regeocode.ini"), currentPath,
-        tr("INI Files (*.ini)"));
-    if (!iniPath.isEmpty()) {
-      m_regeocodeIniPath = iniPath;
-      m_settings->setValue("Regeocode/iniPath", iniPath);
-      QMessageBox::information(this, tr("INI Path Set"),
-                               tr("Regeocode INI path set to:\n") + iniPath);
-    }
-  });
+  geocodingAct = settingsMenu->addAction(tr("Geocoding..."));
+  connect(geocodingAct, &QAction::triggered, this,
+          &MainWindow::showGeocodingConfigDialog);
 
   // Upload-URL konfigurieren
   setUploadUrlAct = settingsMenu->addAction(tr("Set upload URL..."));
@@ -1092,53 +1078,82 @@ void MainWindow::startGeoNamesLookup() {
   m_statusLabel->setText(
       tr("Starting geocoding lookup for %1 images...").arg(m_geoTotalCount));
 
-  // NEU: Prüfe, ob Regeocode-INI-Pfad gesetzt ist
-  if (m_regeocodeIniPath.isEmpty()) {
-    QMessageBox msgBox;
-    msgBox.setWindowTitle(tr("Geocoding-Konfiguration fehlt"));
-    msgBox.setText(tr("Kein Pfad zur desktop-gallery_regeocode.ini "
-                      "konfiguriert.\n\nMöchten Sie die Default-API "
-                      "(Nominatim) verwenden oder den Pfad zur INI eingeben?"));
-    QPushButton *defaultApiBtn = msgBox.addButton(tr("Default-API (Nominatim)"),
-                                                  QMessageBox::AcceptRole);
-    QPushButton *setIniBtn =
-        msgBox.addButton(tr("INI-Pfad eingeben"), QMessageBox::ActionRole);
-    msgBox.addButton(QMessageBox::Cancel);
-    msgBox.exec();
-    if (msgBox.clickedButton() == defaultApiBtn) {
-      processNextGeoLookup();
-      return;
-    } else if (msgBox.clickedButton() == setIniBtn) {
-      QString iniPath = QFileDialog::getOpenFileName(
-          this, tr("Select desktop-gallery_regeocode.ini"),
-          QStandardPaths::writableLocation(QStandardPaths::ConfigLocation),
-          tr("INI Files (*.ini)"));
-      if (!iniPath.isEmpty()) {
-        m_regeocodeIniPath = iniPath;
-        m_settings->setValue("Regeocode/iniPath", iniPath);
-        QMessageBox::information(this, tr("INI Path Set"),
-                                 tr("Regeocode INI path set to:\n") + iniPath);
-        // Hier kann dann die neue Methode für Regeocode-Lookup aufgerufen
-        // werden
-        processNextRegeocodeLookup(iniPath);
-        return;
-      } else {
-        // Abbruch
-        return;
-      }
-    } else {
-      // Abbruch
-      return;
-    }
-  } else {
-    // Wenn INI-Pfad gesetzt, Regeocode-Lookup
+  // Session configuration already decrypted
+  if (!m_regeocodeIni.isEmpty()) {
     processNextRegeocodeLookup();
     return;
   }
+
+  // Encrypted configuration known: ask for the password once per session
+  if (!m_regeocodeConfigPath.isEmpty() &&
+      QFile::exists(m_regeocodeConfigPath)) {
+    QString password;
+    if (!GeocodingConfigDialog::askPassword(this, m_regeocodeConfigPath,
+                                            password)) {
+      m_geoLookupQueue.clear();
+      m_statusLabel->setText(tr("Lookup cancelled."));
+      return;
+    }
+    m_statusLabel->setText(tr("Decrypting geocoding configuration..."));
+    const QString path = m_regeocodeConfigPath;
+    QtConcurrent::run([path, password]()
+                          -> std::expected<QByteArray, EncryptedConfig::Error> {
+      QFile file(path);
+      if (!file.open(QIODevice::ReadOnly))
+        return std::unexpected(EncryptedConfig::Error::InvalidFormat);
+      return EncryptedConfig::decrypt(file.readAll(), password);
+    }).then(this, [this, password](
+                      std::expected<QByteArray, EncryptedConfig::Error> result) {
+      if (!result) {
+        m_geoLookupQueue.clear();
+        m_statusLabel->setText(tr("Geocoding failed."));
+        QMessageBox::warning(this, tr("Geocoding Error"),
+                             GeocodingConfigDialog::errorText(result.error()));
+        return;
+      }
+      m_regeocodeIni = *result;
+      m_regeocodePassword = password;
+      processNextRegeocodeLookup();
+    });
+    return;
+  }
+
+  QMessageBox msgBox(this);
+  msgBox.setWindowTitle(tr("Geocoding configuration missing"));
+  msgBox.setText(tr("No encrypted geocoding configuration is loaded.\n\n"
+                    "Use the default API (Nominatim) or set up the "
+                    "configuration under Settings > Geocoding?"));
+  QPushButton *defaultApiBtn =
+      msgBox.addButton(tr("Default API (Nominatim)"), QMessageBox::AcceptRole);
+  QPushButton *configBtn =
+      msgBox.addButton(tr("Geocoding..."), QMessageBox::ActionRole);
+  msgBox.addButton(QMessageBox::Cancel);
+  msgBox.exec();
+  if (msgBox.clickedButton() == defaultApiBtn) {
+    processNextGeoLookup();
+    return;
+  }
+  m_geoLookupQueue.clear();
+  if (msgBox.clickedButton() == configBtn)
+    showGeocodingConfigDialog();
+}
+
+void MainWindow::showGeocodingConfigDialog() {
+  GeocodingConfigDialog dialog(m_regeocodeIni, m_regeocodeConfigPath,
+                               m_regeocodePassword, this);
+  connect(&dialog, &GeocodingConfigDialog::configurationLoaded, this,
+          [this](const QByteArray &content, const QString &path,
+                 const QString &password) {
+            m_regeocodeIni = content;
+            m_regeocodeConfigPath = path;
+            m_regeocodePassword = password;
+            m_settings->setValue("Regeocode/configPath", path);
+          });
+  dialog.exec();
 }
 
 // --- Regeocode Batch-Lookup ---
-void MainWindow::processNextRegeocodeLookup(const QString &iniPath) {
+void MainWindow::processNextRegeocodeLookup() {
   if (m_geoLookupQueue.isEmpty()) {
     m_statusLabel->setText(tr("Lookup finished."));
     QMessageBox::information(this, tr("Finished"),
@@ -1152,23 +1167,14 @@ void MainWindow::processNextRegeocodeLookup(const QString &iniPath) {
     batchFiles.append(m_geoLookupQueue.dequeue());
   }
 
-  const std::string ini_path = iniPath.isEmpty()
-                                   ? m_regeocodeIniPath.toStdString()
-                                   : iniPath.toStdString();
+  const std::string ini_content = m_regeocodeIni.toStdString();
 
   (void)QtConcurrent::run([this, batchFiles = std::move(batchFiles),
-                           ini_path]() {
+                           ini_content]() {
     try {
-      std::vector<regeocode::ApiAdapterPtr> adapters;
-      adapters.push_back(std::make_unique<regeocode::NominatimAdapter>());
-      adapters.push_back(std::make_unique<regeocode::GoogleAdapter>());
-      adapters.push_back(std::make_unique<regeocode::OpenCageAdapter>());
-      adapters.push_back(std::make_unique<regeocode::BingAdapter>());
-      adapters.push_back(
-          std::make_unique<regeocode::GeoNamesTimezoneAdapter>());
+      auto adapters = regeocode::create_adapters();
 
-      regeocode::ConfigLoader loader(ini_path);
-      auto config_result = loader.load();
+      auto config_result = regeocode::ConfigLoader::parse(ini_content);
 
       auto client = std::make_unique<regeocode::HttpClient>();
       regeocode::ReverseGeocoder geocoder(
@@ -1177,7 +1183,7 @@ void MainWindow::processNextRegeocodeLookup(const QString &iniPath) {
 
       std::vector<std::string> priority_list;
       ini::IniFile ini;
-      ini.load(ini_path);
+      ini.decode(ini_content);
       auto it = ini.find("strategies");
       if (it != ini.end()) {
         auto &section = it->second;

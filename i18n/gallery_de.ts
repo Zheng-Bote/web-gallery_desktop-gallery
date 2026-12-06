@@ -741,6 +741,231 @@ Dateien auf der Festplatte werden nicht gelöscht.</numerusform>
 Dateien auf der Festplatte werden nicht gelöscht.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Geocoding...</source>
+        <translation>Geocoding...</translation>
+    </message>
+    <message>
+        <source>Lookup cancelled.</source>
+        <translation>Suche abgebrochen.</translation>
+    </message>
+    <message>
+        <source>Decrypting geocoding configuration...</source>
+        <translation>Geocoding-Konfiguration wird entschlüsselt...</translation>
+    </message>
+    <message>
+        <source>Geocoding failed.</source>
+        <translation>Geocoding fehlgeschlagen.</translation>
+    </message>
+    <message>
+        <source>Geocoding Error</source>
+        <translation>Geocoding-Fehler</translation>
+    </message>
+    <message>
+        <source>Geocoding configuration missing</source>
+        <translation>Geocoding-Konfiguration fehlt</translation>
+    </message>
+    <message>
+        <source>No encrypted geocoding configuration is loaded.
+
+Use the default API (Nominatim) or set up the configuration under Settings &gt; Geocoding?</source>
+        <translation>Es ist keine verschlüsselte Geocoding-Konfiguration geladen.
+
+Standard-API (Nominatim) verwenden oder die Konfiguration unter Einstellungen &gt; Geocoding einrichten?</translation>
+    </message>
+    <message>
+        <source>Default API (Nominatim)</source>
+        <translation>Standard-API (Nominatim)</translation>
+    </message>
+</context>
+<context>
+    <name>GeocodingConfigDialog</name>
+    <message>
+        <source>Set Password</source>
+        <translation>Passwort festlegen</translation>
+    </message>
+    <message>
+        <source>Password for the encrypted configuration:</source>
+        <translation>Passwort für die verschlüsselte Konfiguration:</translation>
+    </message>
+    <message>
+        <source>Repeat the password:</source>
+        <translation>Passwort wiederholen:</translation>
+    </message>
+    <message>
+        <source>The passwords differ.</source>
+        <translation>Die Passwörter stimmen nicht überein.</translation>
+    </message>
+    <message>
+        <source>Geocoding</source>
+        <translation>Geocoding</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Adapter</source>
+        <translation>Adapter</translation>
+    </message>
+    <message>
+        <source>URI</source>
+        <translation>URI</translation>
+    </message>
+    <message>
+        <source>API Key</source>
+        <translation>API-Schlüssel</translation>
+    </message>
+    <message>
+        <source>Daily limit</source>
+        <translation>Tageslimit</translation>
+    </message>
+    <message>
+        <source>Timeout (s)</source>
+        <translation>Timeout (s)</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Hinzufügen</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Entfernen</translation>
+    </message>
+    <message>
+        <source>Open...</source>
+        <translation>Öffnen...</translation>
+    </message>
+    <message>
+        <source>Import INI...</source>
+        <translation>INI importieren...</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>Save As...</source>
+        <translation>Speichern unter...</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Schließen</translation>
+    </message>
+    <message>
+        <source>Password</source>
+        <translation>Passwort</translation>
+    </message>
+    <message>
+        <source>Password for %1:</source>
+        <translation>Passwort für %1:</translation>
+    </message>
+    <message>
+        <source>The file is not an encrypted geocoding configuration.</source>
+        <translation>Die Datei ist keine verschlüsselte Geocoding-Konfiguration.</translation>
+    </message>
+    <message>
+        <source>The file uses an unsupported format version or parameters.</source>
+        <translation>Die Datei verwendet eine nicht unterstützte Formatversion oder Parameter.</translation>
+    </message>
+    <message>
+        <source>Wrong password or the file was modified.</source>
+        <translation>Falsches Passwort oder die Datei wurde verändert.</translation>
+    </message>
+    <message>
+        <source>Encryption failed (OpenSSL 3.2 or newer with Argon2id is required).</source>
+        <translation>Verschlüsselung fehlgeschlagen (OpenSSL 3.2 oder neuer mit Argon2id erforderlich).</translation>
+    </message>
+    <message>
+        <source>The configuration could not be parsed:
+%1</source>
+        <translation>Die Konfiguration konnte nicht gelesen werden:
+%1</translation>
+    </message>
+    <message>
+        <source>unlimited</source>
+        <translation>unbegrenzt</translation>
+    </message>
+    <message>
+        <source>Row %1: the URI is missing.</source>
+        <translation>Zeile %1: Die URI fehlt.</translation>
+    </message>
+    <message>
+        <source>File: (not saved)</source>
+        <translation>Datei: (nicht gespeichert)</translation>
+    </message>
+    <message>
+        <source>File: %1</source>
+        <translation>Datei: %1</translation>
+    </message>
+    <message>
+        <source>Open Geocoding Config</source>
+        <translation>Geocoding-Konfiguration öffnen</translation>
+    </message>
+    <message>
+        <source>Encrypted Geocoding Config (*.geoenc)</source>
+        <translation>Verschlüsselte Geocoding-Konfiguration (*.geoenc)</translation>
+    </message>
+    <message>
+        <source>Decrypting...</source>
+        <translation>Entschlüsseln...</translation>
+    </message>
+    <message>
+        <source>Import INI</source>
+        <translation>INI importieren</translation>
+    </message>
+    <message>
+        <source>INI Files (*.ini *.ini_example);;All Files (*)</source>
+        <translation>INI-Dateien (*.ini *.ini_example);;Alle Dateien (*)</translation>
+    </message>
+    <message>
+        <source>This file is encrypted. Use "Open..." instead.</source>
+        <translation>Diese Datei ist verschlüsselt. Bitte "Öffnen..." verwenden.</translation>
+    </message>
+    <message>
+        <source>Imported. Use "Save As..." to store the configuration encrypted.</source>
+        <translation>Importiert. Mit "Speichern unter..." wird die Konfiguration verschlüsselt gespeichert.</translation>
+    </message>
+    <message>
+        <source>Save Geocoding Config</source>
+        <translation>Geocoding-Konfiguration speichern</translation>
+    </message>
+    <message>
+        <source>Encrypting...</source>
+        <translation>Verschlüsseln...</translation>
+    </message>
+    <message>
+        <source>Saved.</source>
+        <translation>Gespeichert.</translation>
+    </message>
+    <message>
+        <source>Provider</source>
+        <translation>Provider</translation>
+    </message>
+    <message>
+        <source>(generated)</source>
+        <translation>(wird erzeugt)</translation>
+    </message>
+    <message>
+        <source>%1 (unsupported)</source>
+        <translation>%1 (nicht unterstützt)</translation>
+    </message>
+    <message>
+        <source>Row %1: the adapter name is missing.</source>
+        <translation>Zeile %1: Der Adapter-Name fehlt.</translation>
+    </message>
+    <message>
+        <source>Row %1: the provider "%2" is not supported.</source>
+        <translation>Zeile %1: Der Provider "%2" wird nicht unterstützt.</translation>
+    </message>
+    <message>
+        <source>Slowdown (s)</source>
+        <translation>Verzögerung (s)</translation>
+    </message>
+    <message>
+        <source>Minimum seconds between two requests</source>
+        <translation>Mindestabstand zwischen zwei Anfragen in Sekunden</translation>
+    </message>
 </context>
 <context>
     <name>MapWindow</name>
