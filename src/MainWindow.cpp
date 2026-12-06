@@ -171,6 +171,10 @@ void MainWindow::setupUi() {
   m_treeView->setModel(m_folderModel);
   m_treeView->setHeaderHidden(true);
   m_treeView->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  m_treeView->setSelectionMode(QAbstractItemView::ExtendedSelection);
+  m_treeView->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(m_treeView, &QTreeView::customContextMenuRequested, this,
+          &MainWindow::showFolderContextMenu);
   m_splitter->addWidget(m_treeView);
 
   m_galleryView = new QListView(this);
@@ -284,13 +288,12 @@ void MainWindow::createMenu() {
             tr("Do you really want to clear the local image metadata cache?"),
             QMessageBox::Yes | QMessageBox::No,
             QMessageBox::No) == QMessageBox::Yes) {
-      if (m_activeIndexer) {
-        m_activeIndexer->cancel();
-      }
-      DatabaseManager::instance().clearDatabase();
-      QPixmapCache::clear();
+      m_folderModel->removeRows(0, m_folderModel->rowCount());
+      m_galleryModel->setFilter("1 = 0");
       m_galleryModel->select();
-      m_statusLabel->setText(tr("Database cache cleared."));
+      QPixmapCache::clear();
+      runDbMaintenance([]() { return DatabaseManager::instance().clearDatabase(); },
+                       tr("Database cache cleared."));
     }
   });
 
@@ -574,6 +577,87 @@ void MainWindow::onFolderClicked(const QModelIndex &index) {
   QString dbFilter = QString("folder_path = '%1'").arg(path.replace("'", "''"));
   m_galleryModel->setFilter(dbFilter);
   m_galleryModel->select();
+}
+
+void MainWindow::showFolderContextMenu(const QPoint &pos) {
+  const QModelIndex index = m_treeView->indexAt(pos);
+  if (!index.isValid())
+    return;
+  if (!m_treeView->selectionModel()->isSelected(index))
+    m_treeView->setCurrentIndex(index);
+
+  QMenu contextMenu(this);
+  QAction *removeAct = contextMenu.addAction(tr("Remove Album..."));
+  connect(removeAct, &QAction::triggered, this,
+          &MainWindow::removeSelectedAlbums);
+  contextMenu.exec(m_treeView->viewport()->mapToGlobal(pos));
+}
+
+void MainWindow::removeSelectedAlbums() {
+  const QModelIndexList selected =
+      m_treeView->selectionModel()->selectedIndexes();
+  if (selected.isEmpty())
+    return;
+
+  // Keep only top-most selected items; descendants are removed with them.
+  const auto hasSelectedAncestor = [&selected](const QModelIndex &index) {
+    for (QModelIndex p = index.parent(); p.isValid(); p = p.parent()) {
+      if (selected.contains(p))
+        return true;
+    }
+    return false;
+  };
+  QList<QPersistentModelIndex> albums;
+  QStringList paths;
+  for (const QModelIndex &index : selected) {
+    if (hasSelectedAncestor(index))
+      continue;
+    albums.append(index);
+    paths.append(QDir::cleanPath(index.data(Qt::UserRole).toString()));
+  }
+
+  if (QMessageBox::question(
+          this, tr("Remove Album"),
+          tr("Do you really want to remove %n album(s) including all "
+             "subfolders from the navigation and the database?\n"
+             "Files on disk are not deleted.",
+             "", static_cast<int>(albums.size())),
+          QMessageBox::Yes | QMessageBox::No,
+          QMessageBox::No) != QMessageBox::Yes)
+    return;
+
+  // Empty the gallery if the displayed folder is part of a removed album.
+  const QModelIndex current = m_treeView->currentIndex();
+  for (QModelIndex i = current; i.isValid(); i = i.parent()) {
+    if (albums.contains(QPersistentModelIndex(i))) {
+      m_galleryModel->setFilter("1 = 0");
+      m_galleryModel->select();
+      break;
+    }
+  }
+
+  for (const QPersistentModelIndex &album : albums) {
+    if (album.isValid())
+      m_folderModel->removeRow(album.row(), album.parent());
+  }
+
+  runDbMaintenance(
+      [paths]() { return DatabaseManager::instance().deleteFolders(paths); },
+      tr("Album removed."));
+}
+
+void MainWindow::runDbMaintenance(std::function<bool()> job,
+                                  const QString &doneMessage) {
+  if (m_activeIndexer) {
+    m_activeIndexer->cancel();
+  }
+  m_statusLabel->setText(tr("Updating database..."));
+  QtConcurrent::run(std::move(job))
+      .then(this, [this, doneMessage](bool ok) {
+        m_galleryModel->select();
+        m_statusLabel->setText(ok ? doneMessage
+                                  : tr("Database update failed."));
+      });
 }
 
 void MainWindow::onGalleryDoubleClicked(const QModelIndex &index) {

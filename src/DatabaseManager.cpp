@@ -21,6 +21,7 @@
 #include <QDir>
 #include <QFile>
 #include <QStandardPaths>
+#include <QThread>
 
 DatabaseManager &DatabaseManager::instance() {
   static DatabaseManager _instance;
@@ -121,9 +122,73 @@ QSqlDatabase &DatabaseManager::getDb() { return m_db; }
 
 QString DatabaseManager::getDatabasePath() const { return m_dbPath; }
 
-void DatabaseManager::clearDatabase() {
-  if (m_db.isOpen()) {
-    QSqlQuery query;
-    query.exec("DELETE FROM images");
+bool DatabaseManager::runMaintenance(
+    const std::function<bool(QSqlDatabase &)> &job) const {
+  if (m_dbPath.isEmpty()) {
+    return false;
   }
+
+  const QString connectionName =
+      QString("maintenance_%1")
+          .arg(reinterpret_cast<quintptr>(QThread::currentThreadId()), 0, 16);
+
+  bool ok = false;
+  {
+    QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", connectionName);
+    db.setDatabaseName(m_dbPath);
+    if (db.open()) {
+      QSqlQuery pragma(db);
+      pragma.exec("PRAGMA busy_timeout = 5000;");
+      ok = job(db);
+      db.close();
+    } else {
+      qCritical() << "[DB] Maintenance connection failed:"
+                  << db.lastError().text();
+    }
+  }
+  QSqlDatabase::removeDatabase(connectionName);
+  return ok;
+}
+
+bool DatabaseManager::clearDatabase() {
+  return runMaintenance([](QSqlDatabase &db) {
+    QSqlQuery query(db);
+    if (!query.exec("DELETE FROM images;")) {
+      qCritical() << "[DB] Clear failed:" << query.lastError().text();
+      return false;
+    }
+    query.exec("DELETE FROM sqlite_sequence WHERE name = 'images';");
+    // VACUUM may fail while another connection holds a read transaction;
+    // the data is already deleted, so this is not treated as an error.
+    if (!query.exec("VACUUM;")) {
+      qWarning() << "[DB] VACUUM failed:" << query.lastError().text();
+    }
+    return true;
+  });
+}
+
+bool DatabaseManager::deleteFolders(const QStringList &folderPaths) {
+  return runMaintenance([&folderPaths](QSqlDatabase &db) {
+    if (!db.transaction()) {
+      return false;
+    }
+    // Subfolders are matched by the byte range ["<path>/", "<path>0"), since
+    // '0' directly follows '/' in ASCII. This keeps idx_folder usable.
+    QSqlQuery query(db);
+    query.prepare("DELETE FROM images WHERE folder_path = ? "
+                  "OR (folder_path >= ? AND folder_path < ?);");
+    for (const QString &path : folderPaths) {
+      const QString prefix = path.endsWith('/') ? path : path + '/';
+      query.addBindValue(path);
+      query.addBindValue(prefix);
+      query.addBindValue(prefix.chopped(1) + '0');
+      if (!query.exec()) {
+        qCritical() << "[DB] Delete folder failed:" << path
+                    << query.lastError().text();
+        db.rollback();
+        return false;
+      }
+    }
+    return db.commit();
+  });
 }

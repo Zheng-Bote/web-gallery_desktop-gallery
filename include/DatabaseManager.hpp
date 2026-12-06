@@ -20,6 +20,8 @@
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QString> // Important
+#include <QStringList>
+#include <functional>
 
 /**
  * @class DatabaseManager
@@ -57,13 +59,36 @@ public:
   /**
    * @brief Clear all data from the database.
    *
+   * Deletes every image entry, resets the AUTOINCREMENT sequence and compacts
+   * the database file via VACUUM. Uses a dedicated connection, so it may be
+   * called from a worker thread.
+   *
    * CAUTION: This operation is irreversible.
+   * @return true on success, false otherwise.
    */
-  void clearDatabase();
+  bool clearDatabase();
+
+  /**
+   * @brief Delete all image entries of the given folders and their subfolders.
+   *
+   * Only database entries are removed; files on disk are not touched. Uses a
+   * dedicated connection, so it may be called from a worker thread.
+   *
+   * @param folderPaths Absolute, cleaned folder paths.
+   * @return true on success, false otherwise.
+   */
+  bool deleteFolders(const QStringList &folderPaths);
 
 private:
   DatabaseManager() = default;
   ~DatabaseManager() = default;
+
+  /**
+   * @brief Run a maintenance job on a dedicated, thread-local connection.
+   * @param job Callback receiving the opened connection.
+   * @return The job's result, or false if the connection could not be opened.
+   */
+  bool runMaintenance(const std::function<bool(QSqlDatabase &)> &job) const;
 
   QString m_dbPath;  ///< Internal storage for the database path
   QSqlDatabase m_db; ///< The Qt SQL database object
