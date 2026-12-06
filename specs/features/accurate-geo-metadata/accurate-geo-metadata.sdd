@@ -1,0 +1,71 @@
+Spec: Feature Accurate Geo Metadata
+
+Purpose:
+  Write a complete and consistent set of location metadata from the reverse-geocoding lookup, aligned with the field mapping of the Crow reverse-geocoder photo CLI.
+
+Platform: C++26 (Linux) / C++23 (Windows, macOS), Qt6
+
+References:
+  ../../../desktop-gallery.sdd
+  ../geocoding-config-editor/geocoding-config-editor.sdd
+  ../async-regeocode-and-webp-export/async-regeocode-and-webp-export.sdd
+
+Owns:
+  ./**
+
+Can modify:
+  /include/GeoMetadata.hpp
+  /src/GeoMetadata.cpp
+  /resources/data/countries.json
+  /resources/data/emoji_flags.json
+  /resources/data/default-geocoding.ini
+  /resources/data/README.md
+  /resources.qrc
+  /include/regeocode/api_adapter.hpp
+  /include/regeocode/re_geocode_core.hpp
+  /src/regeocode/re_geocode_core.cpp
+  /src/regeocode/adapter_nominatim.cpp
+  /src/regeocode/adapter_google.cpp
+  /src/regeocode/adapter_opencage.cpp
+  /src/regeocode/adapter_bing.cpp
+  /include/rz_photo.hpp
+  /src/rz_photo.cpp
+  /include/MainWindow.hpp
+  /src/MainWindow.cpp
+  /CMakeLists.txt
+  /CHANGELOG.md
+
+Must:
+  Geocoding adapters expose the English or local `country`, `state` and `city` of a response as attributes.
+  The dual-language lookup keeps the attributes of the English and of the local-language response.
+  Address fields: `Xmp.dc.AddressEnglish` and `Xmp.dc.AddressLocal` hold the formatted English and local address; `Xmp.dc.CountryCode` holds the upper-case country code.
+  Country fields come from the bundled /resources/data/countries.json by country code: `Xmp.photoshop.Country` (`name.common`), `Cca2`, `Cca3`, `Capital` (first capital), `Continent` (`region`), and `FlagUnicode` (`emojiUnicode` from /resources/data/emoji_flags.json).
+  `Xmp.photoshop.CountryCode` and `Iptc.Application2.CountryCode` hold the upper-case country code.
+  English details fill `Xmp.photoshop.State`, `Xmp.photoshop.City`, `Iptc.Application2.ProvinceState`, `Iptc.Application2.City` and `Iptc.Application2.CountryName`.
+  Local details fill `Xmp.photoshop.CountryLocal`, `Xmp.photoshop.StateLocal` and `Xmp.photoshop.CityLocal`.
+  `Xmp.photoshop.Timezone` holds the timezone of the `timezone` API entry when configured.
+  Before writing, every field of this set and the obsolete fields `Xmp.dc.address_english`, `Xmp.dc.address_local`, `Xmp.dc.country_code` and `Xmp.dc.timezone` are removed, so no stale value survives a new lookup.
+  The lookup without an encrypted configuration uses the same geocoding flow and field set with the bundled /resources/data/default-geocoding.ini.
+  Country data is looked up locally without a network request.
+
+Must not:
+  Write location data into the creator contact fields `Iptc4xmpCore:CreatorContactInfo`.
+
+Tasks:
+  [x] #1 Bundle the country data and the default geocoding configuration as Qt resources.
+  [x] #2 Expose `country`, `state` and `city` attributes in all geocoding adapters and keep local attributes in the dual-language result.
+  [x] #3 Let @Photo.writeAllMetadata remove given keys before writing.
+  [x] #4 Add @GeoMetadata to build the field set from a geocoding result, country data and timezone.
+  [x] #5 Use @GeoMetadata in both lookup paths of @MainWindow and drop the separate Nominatim network path.
+  [x] #6 Verify compilation via `cmake --build build` and the field mapping with sample responses.
+
+Done when:
+  `cmake --build build` succeeds and the scenario holds.
+
+Scenario: lookup in Munich
+  Given a photo with GPS coordinates in Munich and a configured Nominatim entry
+  When the user runs the address lookup
+  Then `Xmp.photoshop.City` is `Munich` and `Xmp.photoshop.CityLocal` is `München`
+  And `Xmp.photoshop.Cca3` is `DEU`, `Capital` is `Berlin` and `Continent` is `Europe`
+  And `Xmp.photoshop.FlagUnicode` is `U+1F1E9 U+1F1EA`
+  And no `Xmp.dc.address_english` field remains

@@ -42,10 +42,17 @@ GoogleAdapter::parse_response(const std::string &response_body) const {
           continue;
 
         const auto &types = comp["types"];
-        if (std::find(types.begin(), types.end(), "country") != types.end()) {
+        const auto hasType = [&types](const char *type) {
+          return std::find(types.begin(), types.end(), type) != types.end();
+        };
+        if (hasType("country")) {
           res.country_code = comp["short_name"].get<std::string>();
-          break;
+          res.attributes["country"] = first_string(comp, {"long_name"});
         }
+        if (hasType("administrative_area_level_1"))
+          res.attributes["state"] = first_string(comp, {"long_name"});
+        if (hasType("locality"))
+          res.attributes["city"] = first_string(comp, {"long_name"});
       }
     }
   }

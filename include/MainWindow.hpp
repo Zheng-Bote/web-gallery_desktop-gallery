@@ -27,8 +27,6 @@
 #include <QLabel>
 #include <QListView>
 #include <QMainWindow>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QPointer>
 #include <QProgressBar>
 #include <QProgressDialog>
@@ -116,14 +114,13 @@ private slots:
   // --- GEONAMES / SETTINGS ---
   void openSettingsDialog();
   void startGeoNamesLookup();
-  void processNextGeoLookup();       // existing Nominatim
   /**
-   * @brief Batch-Regeocode-Lookup gemäß INI-Konfiguration.
-   * Uses the decrypted session configuration m_regeocodeIni.
+   * @brief Batch reverse geocoding of the queued pictures.
+   * @param iniContent Geocoding configuration (decrypted session
+   *        configuration or the bundled default configuration).
    */
-  void processNextRegeocodeLookup(); // Regeocode-Lookup für Batch
+  void processNextRegeocodeLookup(const QByteArray &iniContent);
   void showGeocodingConfigDialog();
-  void onGeoNamesReply(QNetworkReply *reply);
 
 private:
   void setupUi();
@@ -170,7 +167,6 @@ private:
 
   // --- NETWORK & SETTINGS ---
   QSettings *m_settings;
-  QNetworkAccessManager *m_netManager;
 
   // Pfad zur Regeocode-INI
   QString m_regeocodeConfigPath; ///< Path of the encrypted configuration.

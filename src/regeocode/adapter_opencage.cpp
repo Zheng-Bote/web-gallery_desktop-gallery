@@ -35,9 +35,13 @@ OpenCageAdapter::parse_response(const std::string &response_body) const {
       res.address_local = res.address_english;
     }
 
-    if (first.contains("components") &&
-        first["components"].contains("country_code")) {
-      res.country_code = first["components"]["country_code"].get<std::string>();
+    if (first.contains("components") && first["components"].is_object()) {
+      const auto &components = first["components"];
+      res.country_code = first_string(components, {"country_code"});
+      res.attributes["country"] = first_string(components, {"country"});
+      res.attributes["state"] = first_string(components, {"state"});
+      res.attributes["city"] =
+          first_string(components, {"city", "town", "village"});
     }
   }
 
