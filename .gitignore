@@ -12,3 +12,5 @@ README.md_
 src/MainWindow.cpp_copy
 src/main.cpp_copy
 Desktop-Gallery-x86_64.AppImage
+
+data/desktop_config.geoenc

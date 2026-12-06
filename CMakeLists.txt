@@ -43,6 +43,16 @@ find_package(
              WebEngineWidgets)
 find_package(exiv2lib REQUIRED CONFIG NAMES exiv2)
 find_package(CURL REQUIRED)
+# OpenSSL >= 3.2 provides Argon2id (encrypted geocoding configuration)
+if(APPLE AND NOT OPENSSL_ROOT_DIR)
+  foreach(_ssl_prefix /opt/homebrew/opt/openssl /usr/local/opt/openssl)
+    if(EXISTS "${_ssl_prefix}/include/openssl/kdf.h")
+      set(OPENSSL_ROOT_DIR "${_ssl_prefix}")
+      break()
+    endif()
+  endforeach()
+endif()
+find_package(OpenSSL 3.2 REQUIRED)
 find_package(PkgConfig REQUIRED)
 
 set(_MAGICK_PC_NAMES
@@ -143,6 +153,8 @@ set(PROJECT_SOURCES
     src/picture_widget.cpp
     src/UploadManager.cpp
     src/MapWindow.cpp
+    src/EncryptedConfig.cpp
+    src/GeocodingConfigDialog.cpp
     # Regeocode Library Sources
     src/regeocode/re_geocode_core.cpp
     src/regeocode/http_client.cpp
@@ -152,6 +164,7 @@ set(PROJECT_SOURCES
     src/regeocode/adapter_geonames_timezone.cpp
     src/regeocode/adapter_bing.cpp
     src/regeocode/quota_manager.cpp
+    src/regeocode/adapter_registry.cpp
     # Header Files (Zwingend notwendig für MOC!)
     include/MainWindow.hpp
     include/DatabaseManager.hpp
@@ -166,6 +179,8 @@ set(PROJECT_SOURCES
     include/LoginDialog.hpp
     include/UploadManager.hpp
     include/MapWindow.hpp
+    include/EncryptedConfig.hpp
+    include/GeocodingConfigDialog.hpp
     # ui
     src/picture_widget.ui
     src/DefaultMetaWidget.ui
@@ -211,6 +226,7 @@ target_link_libraries(
           nlohmann_json::nlohmann_json
           inicpp
           CURL::libcurl
+          OpenSSL::Crypto
           Magick++::Magick++)
 
 # --- INSTALLATION RULES ---

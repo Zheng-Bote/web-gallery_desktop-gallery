@@ -17,6 +17,8 @@ Adapter = nominatim
 daily-limit = 100
 # API request timeout in seconds
 timeout = 60
+# minimum seconds between two requests to this API (default: 1, 0 = no delay)
+slowdown = 1
 # type of API: geocoding (default) or information
 type = geocoding
 

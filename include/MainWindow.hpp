@@ -119,9 +119,10 @@ private slots:
   void processNextGeoLookup();       // existing Nominatim
   /**
    * @brief Batch-Regeocode-Lookup gemäß INI-Konfiguration.
-   * @param iniPath Optionaler Pfad zur INI-Konfiguration. Falls leer, wird der Member m_regeocodeIniPath verwendet.
+   * Uses the decrypted session configuration m_regeocodeIni.
    */
-  void processNextRegeocodeLookup(const QString &iniPath = QString()); // Regeocode-Lookup für Batch
+  void processNextRegeocodeLookup(); // Regeocode-Lookup für Batch
+  void showGeocodingConfigDialog();
   void onGeoNamesReply(QNetworkReply *reply);
 
 private:
@@ -172,7 +173,9 @@ private:
   QNetworkAccessManager *m_netManager;
 
   // Pfad zur Regeocode-INI
-  QString m_regeocodeIniPath;
+  QString m_regeocodeConfigPath; ///< Path of the encrypted configuration.
+  QByteArray m_regeocodeIni;     ///< Decrypted configuration (session only).
+  QString m_regeocodePassword;   ///< Password of the configuration (session only).
 
   // Queue: Stores paths that still need to be processed
   QQueue<QString> m_geoLookupQueue;
@@ -203,7 +206,7 @@ private:
 
   // Settings Actions
   QAction *geoUserAct;
-  QAction *regeocodeIniAct;
+  QAction *geocodingAct;
   QAction *setUploadUrlAct;
   QAction *clearCacheAct;
 
