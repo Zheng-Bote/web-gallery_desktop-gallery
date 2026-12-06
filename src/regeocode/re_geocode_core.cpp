@@ -261,11 +261,13 @@ AddressResult ReverseGeocoder::reverse_geocode_dual_language(
   auto en = reverse_geocode(coords, api_name, "en");
   result.address_english = en.address_english;
   result.country_code = en.country_code;
+  result.attributes = en.attributes;
 
   if (!user_lang.empty()) {
     if (is_valid_language(user_lang)) {
       auto local = reverse_geocode(coords, api_name, user_lang);
       result.address_local = local.address_english;
+      result.attributes_local = local.attributes;
     } else {
       result.address_local.clear();
     }
@@ -275,6 +277,7 @@ AddressResult ReverseGeocoder::reverse_geocode_dual_language(
     std::string local_lang = language_from_country(en.country_code);
     auto local = reverse_geocode(coords, api_name, local_lang);
     result.address_local = local.address_english;
+    result.attributes_local = local.attributes;
   } else {
     result.address_local.clear();
   }
@@ -301,6 +304,7 @@ ReverseGeocoder::reverse_geocode_json(const Coordinates &coords,
                       {"address_local", res.address_local},
                       {"country_code", res.country_code}};
     root["result"]["details"] = res.attributes;
+    root["result"]["details_local"] = res.attributes_local;
   } else {
     root["result"] = {{"title", res.address_english},
                       {"summary", res.address_local},

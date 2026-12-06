@@ -74,7 +74,14 @@ public:
   bool writeIptc(const QString &key, const QString &value);
 
   // NEW: Bulk Write Support
-  bool writeAllMetadata(const RzMetadata::DefaultMetaStruct &metaData);
+  /**
+   * @brief Write EXIF, IPTC and XMP values in one pass.
+   * @param metaData Values to write; empty values are skipped.
+   * @param removeKeys Keys (Exif./Iptc./Xmp.) removed before writing.
+   * @return true on success.
+   */
+  bool writeAllMetadata(const RzMetadata::DefaultMetaStruct &metaData,
+                        const QStringList &removeKeys = {});
   QString getRawTagValue(const QString &key);
 
   QString getCopyright();

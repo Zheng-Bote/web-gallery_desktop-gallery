@@ -443,7 +443,8 @@ bool Photo::writeIptc(const QString &key, const QString &value) {
   CATCH_EXIV2
 }
 
-bool Photo::writeAllMetadata(const RzMetadata::DefaultMetaStruct &metaData) {
+bool Photo::writeAllMetadata(const RzMetadata::DefaultMetaStruct &metaData,
+                             const QStringList &removeKeys) {
   if (!hasMetadataSupport())
     return false;
 
@@ -455,6 +456,23 @@ bool Photo::writeAllMetadata(const RzMetadata::DefaultMetaStruct &metaData) {
     Exiv2::ExifData &exifData = image->exifData();
     Exiv2::IptcData &iptcData = image->iptcData();
     Exiv2::XmpData &xmpData = image->xmpData();
+
+    for (const QString &key : removeKeys) {
+      const std::string k = key.toStdString();
+      if (key.startsWith("Exif.")) {
+        if (auto it = exifData.findKey(Exiv2::ExifKey(k)); it != exifData.end())
+          exifData.erase(it);
+      } else if (key.startsWith("Iptc.")) {
+        // IPTC datasets may repeat; remove every occurrence.
+        const Exiv2::IptcKey iptcKey(k);
+        for (auto it = iptcData.findKey(iptcKey); it != iptcData.end();
+             it = iptcData.findKey(iptcKey))
+          iptcData.erase(it);
+      } else if (key.startsWith("Xmp.")) {
+        if (auto it = xmpData.findKey(Exiv2::XmpKey(k)); it != xmpData.end())
+          xmpData.erase(it);
+      }
+    }
 
     QHashIterator<QString, QString> itExif(metaData.exifDefault);
     while (itExif.hasNext()) {

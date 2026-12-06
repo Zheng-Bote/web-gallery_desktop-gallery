@@ -20,6 +20,7 @@
 #include "DatabaseManager.hpp"
 #include "DefaultMetaWidget.hpp"
 #include "EncryptedConfig.hpp"
+#include "GeoMetadata.hpp"
 #include "GeocodingConfigDialog.hpp"
 #include "ImageIndexer.hpp"
 #include "LoginDialog.hpp"
@@ -55,10 +56,7 @@
 // Network & JSON
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QJsonValue>
-#include <QNetworkReply>
-#include <QNetworkRequest>
-#include <QUrlQuery>
+#include <QUrl>
 
 // --- Helper for syncing the default structure ---
 static void synchronizeMetaStruct(RzMetadata::DefaultMetaStruct &meta) {
@@ -120,9 +118,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       m_settings->value("Regeocode/configPath", "").toString();
 
   // Network
-  m_netManager = new QNetworkAccessManager(this);
-  connect(m_netManager, &QNetworkAccessManager::finished, this,
-          &MainWindow::onGeoNamesReply);
 
   setupDatabase();
   setupUi();
@@ -1080,7 +1075,7 @@ void MainWindow::startGeoNamesLookup() {
 
   // Session configuration already decrypted
   if (!m_regeocodeIni.isEmpty()) {
-    processNextRegeocodeLookup();
+    processNextRegeocodeLookup(m_regeocodeIni);
     return;
   }
 
@@ -1113,7 +1108,7 @@ void MainWindow::startGeoNamesLookup() {
       }
       m_regeocodeIni = *result;
       m_regeocodePassword = password;
-      processNextRegeocodeLookup();
+      processNextRegeocodeLookup(m_regeocodeIni);
     });
     return;
   }
@@ -1130,8 +1125,11 @@ void MainWindow::startGeoNamesLookup() {
   msgBox.addButton(QMessageBox::Cancel);
   msgBox.exec();
   if (msgBox.clickedButton() == defaultApiBtn) {
-    processNextGeoLookup();
-    return;
+    QFile defaultConfig(":/resources/data/default-geocoding.ini");
+    if (defaultConfig.open(QIODevice::ReadOnly)) {
+      processNextRegeocodeLookup(defaultConfig.readAll());
+      return;
+    }
   }
   m_geoLookupQueue.clear();
   if (msgBox.clickedButton() == configBtn)
@@ -1153,7 +1151,7 @@ void MainWindow::showGeocodingConfigDialog() {
 }
 
 // --- Regeocode Batch-Lookup ---
-void MainWindow::processNextRegeocodeLookup() {
+void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
   if (m_geoLookupQueue.isEmpty()) {
     m_statusLabel->setText(tr("Lookup finished."));
     QMessageBox::information(this, tr("Finished"),
@@ -1167,7 +1165,7 @@ void MainWindow::processNextRegeocodeLookup() {
     batchFiles.append(m_geoLookupQueue.dequeue());
   }
 
-  const std::string ini_content = m_regeocodeIni.toStdString();
+  const std::string ini_content = iniContent.toStdString();
 
   (void)QtConcurrent::run([this, batchFiles = std::move(batchFiles),
                            ini_content]() {
@@ -1238,25 +1236,12 @@ void MainWindow::processNextRegeocodeLookup() {
           }
 
           if (result.contains("meta") && result.contains("result")) {
-            auto resObj = result["result"];
-            QString address_en =
-                QString::fromStdString(resObj.value("address_english", ""));
-            QString address_local =
-                QString::fromStdString(resObj.value("address_local", ""));
-            QString country_code =
-                QString::fromStdString(resObj.value("country_code", ""));
-
-            RzMetadata::DefaultMetaStruct meta;
-            if (!address_en.isEmpty())
-              meta.xmpDefault["Xmp.dc.address_english"] = address_en;
-            if (!address_local.isEmpty())
-              meta.xmpDefault["Xmp.dc.address_local"] = address_local;
-            if (!country_code.isEmpty())
-              meta.xmpDefault["Xmp.dc.country_code"] = country_code;
-            if (!timezone.isEmpty())
-              meta.xmpDefault["Xmp.dc.timezone"] = timezone;
-
-            if (p.writeAllMetadata(meta)) {
+            const QJsonObject resObj =
+                QJsonDocument::fromJson(
+                    QByteArray::fromStdString(result["result"].dump()))
+                    .object();
+            if (p.writeAllMetadata(GeoMetadata::build(resObj, timezone),
+                                   GeoMetadata::managedKeys())) {
               qDebug() << "Regeocode Data written to:"
                        << QFileInfo(path).fileName();
             }
@@ -1295,114 +1280,6 @@ void MainWindow::processNextRegeocodeLookup() {
           Qt::QueuedConnection);
     }
   });
-}
-
-void MainWindow::processNextGeoLookup() {
-  if (m_geoLookupQueue.isEmpty()) {
-    m_statusLabel->setText(tr("Lookup finished."));
-    QMessageBox::information(this, tr("Finished"),
-                             tr("Address lookup completed."));
-    m_galleryModel->select();
-    return;
-  }
-  QString path = m_geoLookupQueue.head();
-  Photo p(path);
-  QPointF gps = p.getGpsLatLon();
-  if (qAbs(gps.x()) < 0.0001 && qAbs(gps.y()) < 0.0001) {
-    qWarning() << "Skipping file without GPS:" << path;
-    m_geoLookupQueue.dequeue();
-    processNextGeoLookup();
-    return;
-  }
-  QUrl url("https://nominatim.openstreetmap.org/reverse");
-  QUrlQuery query;
-  query.addQueryItem("format", "json");
-  query.addQueryItem("lat", QString::number(gps.x(), 'f', 6));
-  query.addQueryItem("lon", QString::number(gps.y(), 'f', 6));
-  query.addQueryItem("zoom", "18");
-  query.addQueryItem("addressdetails", "1");
-  url.setQuery(query);
-  QNetworkRequest request(url);
-  request.setAttribute(QNetworkRequest::User, path);
-  request.setRawHeader("User-Agent", "DesktopGalleryApp/1.0");
-  m_netManager->get(request);
-}
-
-void MainWindow::onGeoNamesReply(QNetworkReply *reply) {
-  if (!m_geoLookupQueue.isEmpty())
-    m_geoLookupQueue.dequeue();
-  reply->deleteLater();
-  if (reply->error() != QNetworkReply::NoError) {
-    qWarning() << "Network Error:" << reply->errorString();
-    processNextGeoLookup();
-    return;
-  }
-  QString path = reply->request().attribute(QNetworkRequest::User).toString();
-  QByteArray data = reply->readAll();
-  QJsonDocument doc = QJsonDocument::fromJson(data);
-  QJsonObject obj = doc.object();
-  if (obj.contains("error")) {
-    qWarning() << "Nominatim API Error:" << obj["error"].toString();
-    processNextGeoLookup();
-    return;
-  }
-  QJsonObject addr = obj["address"].toObject();
-  if (!addr.isEmpty()) {
-    RzMetadata::DefaultMetaStruct meta;
-    QString city = addr["city"].toString();
-    if (city.isEmpty())
-      city = addr["town"].toString();
-    if (city.isEmpty())
-      city = addr["village"].toString();
-    if (city.isEmpty())
-      city = addr["municipality"].toString();
-    if (city.isEmpty())
-      city = addr["hamlet"].toString();
-    QString road = addr["road"].toString();
-    QString house_number = addr["house_number"].toString();
-    QString fullStreet = road;
-    if (!house_number.isEmpty())
-      fullStreet += " " + house_number;
-    QString state = addr["state"].toString();
-    if (state.isEmpty())
-      state = addr["county"].toString();
-    QString postcode = addr["postcode"].toString();
-    QString country = addr["country"].toString();
-    QString countryCode = addr["country_code"].toString().toUpper();
-    if (!city.isEmpty()) {
-      meta.iptcDefault["Iptc.Application2.City"] = city;
-      meta.xmpDefault["Xmp.dc.address_english"] = city;
-    }
-    if (!fullStreet.isEmpty()) {
-      meta.iptcDefault["Iptc.Application2.SubLocation"] = fullStreet;
-      meta.xmpDefault["Xmp.iptc.Location"] = fullStreet;
-      meta.xmpDefault["Xmp.iptc.CreatorContactInfo/Iptc4xmpCore:CiAdrExtadr"] =
-          fullStreet;
-    }
-    if (!state.isEmpty()) {
-      meta.iptcDefault["Iptc.Application2.ProvinceState"] = state;
-      meta.xmpDefault["Xmp.photoshop.State"] = state;
-    }
-    if (!countryCode.isEmpty()) {
-      meta.iptcDefault["Iptc.Application2.CountryCode"] = countryCode;
-      meta.xmpDefault["Xmp.iptc.CountryCode"] = countryCode;
-    }
-    if (!country.isEmpty()) {
-      meta.iptcDefault["Iptc.Application2.CountryName"] = country;
-      meta.xmpDefault["Xmp.photoshop.Country"] = country;
-    }
-    if (!postcode.isEmpty()) {
-      meta.xmpDefault["Xmp.iptc.CreatorContactInfo/Iptc4xmpCore:CiAdrPcode"] =
-          postcode;
-    }
-    Photo p(path);
-    if (p.writeAllMetadata(meta)) {
-      qDebug() << "Nominatim Data written to:" << QFileInfo(path).fileName();
-    }
-  } else {
-    qWarning() << "No address found for:" << path;
-  }
-  processNextGeoLookup();
 }
 
 void MainWindow::showContextMenu(const QPoint &pos) {

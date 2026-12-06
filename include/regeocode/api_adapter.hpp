@@ -16,9 +16,12 @@
 
 #pragma once
 
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <string>
+
+#include <nlohmann/json.hpp>
 
 namespace regeocode {
 
@@ -31,6 +34,8 @@ struct AddressResult {
   std::string raw_json;        ///< Raw JSON response from the API.
   std::string country_code;    ///< ISO country code.
   std::map<std::string, std::string> attributes; ///< Additional attributes.
+  /// Attributes of the local-language response (dual-language lookups).
+  std::map<std::string, std::string> attributes_local;
 };
 
 /**
@@ -59,5 +64,22 @@ public:
 };
 
 using ApiAdapterPtr = std::unique_ptr<ApiAdapter>;
+
+/**
+ * @brief Return the first non-empty string value of the given keys.
+ * @param object JSON object to read from.
+ * @param keys Keys in order of preference.
+ * @return The value, or an empty string.
+ */
+inline std::string first_string(const nlohmann::json &object,
+                                std::initializer_list<const char *> keys) {
+  for (const char *key : keys) {
+    const auto it = object.find(key);
+    if (it != object.end() && it->is_string() &&
+        !it->get<std::string>().empty())
+      return it->get<std::string>();
+  }
+  return {};
+}
 
 } // namespace regeocode

@@ -155,6 +155,7 @@ set(PROJECT_SOURCES
     src/MapWindow.cpp
     src/EncryptedConfig.cpp
     src/GeocodingConfigDialog.cpp
+    src/GeoMetadata.cpp
     # Regeocode Library Sources
     src/regeocode/re_geocode_core.cpp
     src/regeocode/http_client.cpp
@@ -181,6 +182,7 @@ set(PROJECT_SOURCES
     include/MapWindow.hpp
     include/EncryptedConfig.hpp
     include/GeocodingConfigDialog.hpp
+    include/GeoMetadata.hpp
     # ui
     src/picture_widget.ui
     src/DefaultMetaWidget.ui
