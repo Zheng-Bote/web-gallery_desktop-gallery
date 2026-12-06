@@ -29,5 +29,8 @@
         <file>resources/img/icons8-ausgang-48.png</file>
         <file>resources/img/translate.png</file>
         <file>resources/img/reduced_copy.png</file>
+        <file>resources/data/countries.json</file>
+        <file>resources/data/emoji_flags.json</file>
+        <file>resources/data/default-geocoding.ini</file>
     </qresource>
 </RCC>

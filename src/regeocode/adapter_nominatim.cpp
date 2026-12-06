@@ -32,8 +32,12 @@ NominatimAdapter::parse_response(const std::string &response_body) const {
     res.address_local = res.address_english;
   }
 
-  if (j.contains("address") && j["address"].contains("country_code")) {
-    res.country_code = j["address"]["country_code"].get<std::string>();
+  if (j.contains("address") && j["address"].is_object()) {
+    const auto &address = j["address"];
+    res.country_code = first_string(address, {"country_code"});
+    res.attributes["country"] = first_string(address, {"country"});
+    res.attributes["state"] = first_string(address, {"state"});
+    res.attributes["city"] = first_string(address, {"city", "town", "village"});
   }
 
   return res;
