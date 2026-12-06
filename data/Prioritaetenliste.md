@@ -1,5 +1,14 @@
 <!-- START doctoc generated TOC please keep comment here to allow auto update -->
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
+**Table of Contents**
+
+- [Prioritätenliste: Robustheit, Qualitätssicherung & Erweiterungen (`desktop-gallery`)](#priorit%C3%A4tenliste-robustheit-qualit%C3%A4tssicherung--erweiterungen-desktop-gallery)
+  - [🔴 Priorität 1: Robustheit im Alltag (kleine, konkrete Fixes)](#-priorit%C3%A4t-1-robustheit-im-alltag-kleine-konkrete-fixes)
+  - [🟠 Priorität 2: Qualitätssicherung](#-priorit%C3%A4t-2-qualit%C3%A4tssicherung)
+  - [🟡 Priorität 3: Erweiterungen mit hohem Nutzen](#-priorit%C3%A4t-3-erweiterungen-mit-hohem-nutzen)
+  - [🟢 Priorität 4: Komfort](#-priorit%C3%A4t-4-komfort)
+  - [Empfohlene Reihenfolge für Spec Kit Features (`/speckit.specify`)](#empfohlene-reihenfolge-f%C3%BCr-spec-kit-features-speckitspecify)
+
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
 # Prioritätenliste: Robustheit, Qualitätssicherung & Erweiterungen (`desktop-gallery`)
