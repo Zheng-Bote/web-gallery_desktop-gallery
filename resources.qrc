@@ -31,6 +31,7 @@
         <file>resources/img/reduced_copy.png</file>
         <file>resources/data/countries.json</file>
         <file>resources/data/emoji_flags.json</file>
+        <file>resources/data/countryInfo.txt</file>
         <file>resources/data/default-geocoding.ini</file>
     </qresource>
 </RCC>

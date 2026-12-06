@@ -185,6 +185,10 @@ ReverseGeocoder::ReverseGeocoder(
   }
 }
 
+void ReverseGeocoder::set_language_resolver(LanguageResolver resolver) {
+  language_resolver_ = std::move(resolver);
+}
+
 void ReverseGeocoder::throttle(const ApiConfig &cfg) const {
   if (cfg.slowdown <= 0)
     return;
@@ -274,7 +278,11 @@ AddressResult ReverseGeocoder::reverse_geocode_dual_language(
     return result;
   }
   if (!en.country_code.empty()) {
-    std::string local_lang = language_from_country(en.country_code);
+    std::string local_lang;
+    if (language_resolver_)
+      local_lang = language_resolver_(en.country_code);
+    if (local_lang.empty())
+      local_lang = language_from_country(en.country_code);
     auto local = reverse_geocode(coords, api_name, local_lang);
     result.address_local = local.address_english;
     result.attributes_local = local.attributes;

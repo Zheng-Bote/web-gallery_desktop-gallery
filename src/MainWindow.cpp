@@ -1178,6 +1178,10 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
       regeocode::ReverseGeocoder geocoder(
           config_result.apis, std::move(adapters), std::move(client),
           config_result.quota_file_path);
+      geocoder.set_language_resolver([](const std::string &countryCode) {
+        return GeoMetadata::localLanguage(QString::fromStdString(countryCode))
+            .toStdString();
+      });
 
       std::vector<std::string> priority_list;
       ini::IniFile ini;

@@ -17,6 +17,7 @@ and this project adheres to Semantic Versioning.
 
 ### Changed
 
+- **Continent and Local Language from GeoNames:** `Xmp.photoshop.Continent` now holds the geographic continent (e.g. `North America` instead of the `countries.json` region `Americas`), and the local-language lookup uses the most spoken language of every country instead of a fixed table of 16 countries (e.g. Dutch for Belgium, Polish for Poland). Both come from the bundled GeoNames `countryInfo.txt` ([GeoNames](https://www.geonames.org/), CC BY 4.0); no network request is made. The Crow reverse-geocoder does not yet use this data, so its `Continent` and local address can differ.
 - **Location Metadata Refresh:** Before writing, the lookup removes all fields of the set and the obsolete `Xmp.dc.address_english`, `address_local`, `country_code` and `timezone`, so no stale value remains. The **Default API (Nominatim)** lookup now uses the same flow (bundled `default-geocoding.ini`, incl. `slowdown`) and no longer writes `Iptc.Application2.SubLocation`, `Xmp.iptc.Location`, `Xmp.iptc.CountryCode` or the creator contact address fields.
 - **Address Lookup:** Uses only the decrypted encrypted geocoding configuration and asks for its password once per session. The plaintext **Set Regeocode INI Path...** action was replaced by **Geocoding...**; the INI comments are not preserved when saving.
 - **Clear Database Cache:** Now also empties the folder navigation, resets the `AUTOINCREMENT` sequence, compacts the database via `VACUUM`, and runs off the GUI thread on a dedicated SQLite connection.

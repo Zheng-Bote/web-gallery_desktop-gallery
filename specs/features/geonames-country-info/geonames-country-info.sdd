@@ -1,0 +1,57 @@
+Spec: Feature GeoNames Country Info
+
+Purpose:
+  Use the GeoNames country info for the continent field and for the language of the local reverse-geocoding lookup, so every country gets its own language and a geographic continent.
+
+Platform: C++26 (Linux) / C++23 (Windows, macOS), Qt6
+
+References:
+  ../../../desktop-gallery.sdd
+  ../accurate-geo-metadata/accurate-geo-metadata.sdd
+
+Owns:
+  ./**
+
+Can modify:
+  /resources/data/countryInfo.txt
+  /resources/data/README.md
+  /resources.qrc
+  /include/GeoMetadata.hpp
+  /src/GeoMetadata.cpp
+  /include/regeocode/re_geocode_core.hpp
+  /src/regeocode/re_geocode_core.cpp
+  /src/MainWindow.cpp
+  /specs/features/accurate-geo-metadata/accurate-geo-metadata.sdd
+  /data/Prioritaetenliste.md
+  /CHANGELOG.md
+
+Must:
+  The GeoNames `countryInfo.txt` is bundled unchanged as a Qt resource and read without a network request.
+  `Xmp.photoshop.Continent` holds the English name of the GeoNames continent code (AF Africa, AN Antarctica, AS Asia, EU Europe, NA North America, OC Oceania, SA South America).
+  The local-language lookup uses the first (most spoken) GeoNames language of the country as primary language subtag; Chinese keeps its region subtag (`zh-CN`, `zh-TW`).
+  @ReverseGeocoder accepts an optional language resolver; without one, or when it returns an empty string, the built-in country-to-language table applies.
+  The regeocode core stays free of Qt.
+
+Must not:
+  Call the GeoNames web service for country info.
+
+Tasks:
+  [x] #1 Bundle `countryInfo.txt` with source, license and checksum in /resources/data/README.md.
+  [x] #2 Load continent and language per country in @GeoMetadata and add `GeoMetadata::localLanguage`.
+  [x] #3 Add `ReverseGeocoder::set_language_resolver` and set it in @MainWindow.
+  [x] #4 Verify compilation via `cmake --build build` and continents, languages and the resolver fallback with sample data.
+  [ ] #5 Align the Crow reverse-geocoder (separate project) so both tools write the same continent and use the same local language.
+
+Done when:
+  `cmake --build build` succeeds and the scenarios hold.
+
+Scenario: lookup in Brussels
+  Given a photo with GPS coordinates in Brussels
+  When the user runs the address lookup
+  Then the local lookup uses the language `nl`
+  And `Xmp.photoshop.Continent` is `Europe`
+
+Scenario: lookup in New York
+  Given a photo with GPS coordinates in New York
+  When the user runs the address lookup
+  Then `Xmp.photoshop.Continent` is `North America`
