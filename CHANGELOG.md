@@ -23,6 +23,8 @@ and this project adheres to Semantic Versioning.
 - **Address Lookup:** Uses only the decrypted encrypted geocoding configuration and asks for its password once per session. The plaintext **Set Regeocode INI Path...** action was replaced by **Geocoding...**; the INI comments are not preserved when saving.
 - **Clear Database Cache:** Now also empties the folder navigation, resets the `AUTOINCREMENT` sequence, compacts the database via `VACUUM`, and runs off the GUI thread on a dedicated SQLite connection.
 - **Table of Contents:** The doctoc action only updates tracked `README*.md` files, so it no longer inserts a table of contents above the YAML frontmatter of sdd artifacts.
+- **sdd configuration:** `sdd.config.yaml` uses English (`language: en`) and declares the three layers (Presentation, Business Logic, Persistence); a change that touches two of them needs a PRD and Tech Spec. More build output folders are excluded from the checks.
+- **CI hardening:** The `sdd` workflow pins its actions to commit SHAs. The doctoc action passes README paths safely and no longer declares unused inputs.
 
 ### Removed
 
