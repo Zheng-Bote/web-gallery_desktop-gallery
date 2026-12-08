@@ -6,12 +6,6 @@ branding:
   icon: "Sternchen"
   color: "red"
 
-inputs:
-  GITHUB_TOKEN:
-    description: Secret GitHub API token used to make API requests or git authentication.
-    default: ${{ github.token }}
-    required: false
-
 runs:
   using: "composite"
   steps:
