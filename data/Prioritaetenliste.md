@@ -64,7 +64,7 @@
   - **Nutzen:** Land, Bundesland und Stadt stehen in den Metadaten; Filtern oder Gruppieren der Galerie (z. B. „alle Bilder aus Bayern“).
   - **Maßnahme:** Ortsfelder als Spalten in `images` (Schema-Migration wie bei `file_mtime`), vom `ImageIndexer` und nach dem Adress-Lookup aktualisiert.
 
-- [x] **3.3 Lokale Sprache für alle Länder**
+- [x] **3.3 Lokale Sprache für alle Länder** (`specs/features/geonames-country-info`)
   - **Umgesetzt:** Sprache des lokalen Lookups und `Xmp.photoshop.Continent` kommen aus der mitgelieferten GeoNames-Datei `countryInfo.txt`.
   - **Offen:** Abgleich im `reverse-geocoder` (Rust), damit beide Tools wieder gleiche Metadaten schreiben.
 
