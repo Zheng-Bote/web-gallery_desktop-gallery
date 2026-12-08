@@ -14,10 +14,10 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0 # git diff <base>...HEAD needs the history
-      - uses: Zheng-Bote/sdd_studio@v0.11.1
+      - uses: Zheng-Bote/sdd_studio@37a44708b5c0fa006380b6bc9e07b3468d2bb745 # v0.11.1
         with:
           gate: pre-merge
 
@@ -25,9 +25,9 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: Zheng-Bote/sdd_studio@v0.11.1
+      - uses: Zheng-Bote/sdd_studio@37a44708b5c0fa006380b6bc9e07b3468d2bb745 # v0.11.1
         with:
           gate: pre-release
