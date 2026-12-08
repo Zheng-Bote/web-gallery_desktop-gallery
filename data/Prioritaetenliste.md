@@ -7,14 +7,14 @@
   - [🟠 Priorität 2: Qualitätssicherung](#-priorit%C3%A4t-2-qualit%C3%A4tssicherung)
   - [🟡 Priorität 3: Erweiterungen mit hohem Nutzen](#-priorit%C3%A4t-3-erweiterungen-mit-hohem-nutzen)
   - [🟢 Priorität 4: Komfort](#-priorit%C3%A4t-4-komfort)
-  - [Empfohlene Reihenfolge für Spec Kit Features (`/speckit.specify`)](#empfohlene-reihenfolge-f%C3%BCr-spec-kit-features-speckitspecify)
+  - [Empfohlene Reihenfolge der Features](#empfohlene-reihenfolge-der-features)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
 # Prioritätenliste: Robustheit, Qualitätssicherung & Erweiterungen (`desktop-gallery`)
 
 **Stand:** 2026-12-06 (ersetzt die abgeschlossene Liste zur Analyse „Sicherheit, Stabilität & Performance“; deren Befunde STAB-01…07, SEC-01…04 und PERF-01…05 sind umgesetzt und im `CHANGELOG.md` dokumentiert).
-**Ziel:** Strukturierte, schrittweise Abarbeitung gemäß SpecDD (`desktop-gallery.sdd`) und GitHub Spec Kit.
+**Ziel:** Strukturierte, schrittweise Abarbeitung gemäß der Verfassung `desktop-gallery.sdd` und dem sdd-Ablauf (ADR 0001).
 
 ---
 
@@ -64,7 +64,7 @@
   - **Nutzen:** Land, Bundesland und Stadt stehen in den Metadaten; Filtern oder Gruppieren der Galerie (z. B. „alle Bilder aus Bayern“).
   - **Maßnahme:** Ortsfelder als Spalten in `images` (Schema-Migration wie bei `file_mtime`), vom `ImageIndexer` und nach dem Adress-Lookup aktualisiert.
 
-- [x] **3.3 Lokale Sprache für alle Länder** (`specs/features/geonames-country-info`)
+- [x] **3.3 Lokale Sprache für alle Länder**
   - **Umgesetzt:** Sprache des lokalen Lookups und `Xmp.photoshop.Continent` kommen aus der mitgelieferten GeoNames-Datei `countryInfo.txt`.
   - **Offen:** Abgleich im `reverse-geocoder` (Rust), damit beide Tools wieder gleiche Metadaten schreiben.
 
@@ -80,9 +80,11 @@
 
 ---
 
-## Empfohlene Reihenfolge für Spec Kit Features (`/speckit.specify`)
+## Empfohlene Reihenfolge der Features
 
-| Arbeitspaket | Enthaltene Punkte | Vorgeschlagener Feature-Name (`specs/features/...`) |
+Jedes Paket startet mit `sdd new --feature <slug>` (PRD, Tech Spec, Plan); der Slug steht in der Tabelle.
+
+| Arbeitspaket | Enthaltene Punkte | Feature-Slug |
 | :--- | :--- | :--- |
 | **Paket 1** | 1.1, 1.2 | `lookup-robustness` |
 | **Paket 2** | 1.3, 1.4 | `navigation-persistence-and-safe-filter` |
