@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-08
 supersedes: []
 references: [sdd.config.yaml, docs/adr/0001-sdd-governance.md]
