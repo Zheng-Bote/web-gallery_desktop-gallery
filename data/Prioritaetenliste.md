@@ -70,13 +70,13 @@
 
 - [ ] **3.4 Eingelesene Bildformate: JPG/JPEG, PNG, TIFF, BMP, HEIC/HEIF**
   - **Ziel:** Die Galerie liest genau diese Formate ein: `*.jpg`, `*.jpeg`, `*.png`, `*.tif`, `*.tiff`, `*.bmp`, `*.heic`, `*.heif`, unabhängig von Groß-/Kleinschreibung.
-  - **Stand:** Der `ImageIndexer` liest heute `jpg`, `jpeg`, `png`, `webp`, `tiff` und `bmp` (nur klein oder ganz groß geschrieben); `*.tif` und HEIC/HEIF fehlen.
-  - **Maßnahme:** Filterliste im `ImageIndexer` anpassen; WebP wird nicht mehr eingelesen (der WebP-Export bleibt). Bereits indizierte WebP-Einträge beim nächsten Scan aus dem Cache entfernen.
+  - **Stand:** Der `ImageIndexer` liest heute `jpg`, `jpeg`, `png`, `webp`, `tiff` und `bmp` (nur klein oder ganz groß geschrieben); `*.tif` und HEIC/HEIF fehlen. Weitere Formatlisten stehen in `Photo::allSupportedTypes` und `Photo::metaSupportedTypes` (`include/rz_photo.hpp`) und in `PictureWidget::validMetaImageTypes` (`include/picture_widget.h`); alle enthalten noch `webp`, keine enthält HEIC/HEIF.
+  - **Maßnahme:** Alle Formatlisten auf eine gemeinsame Definition zurückführen und anpassen, dabei Lesen und Schreiben von Metadaten getrennt angeben; WebP wird nicht mehr eingelesen (der WebP-Export bleibt). Bereits indizierte WebP-Einträge beim nächsten Scan aus dem Cache entfernen.
   - **Plugin:** Qt 6 liest HEIC/HEIF nicht von Haus aus. Genutzt wird das `qt-heic-image-plugin` (basiert auf libheif); damit lassen sich HEIC/HEIF-Dateien in Qt- und KDE-Anwendungen lesen und schreiben. Es ist eine neue Abhängigkeit und braucht ein ADR.
   - **Zu klären:**
     - Bau und Mitlieferung von Plugin und libheif je Plattform (Linux/AppImage, macOS/DMG, Windows).
-    - Exiv2 liest Metadaten aus HEIF (BMFF-Unterstützung), schreibt sie aber nicht. Adress-Lookup, Default-Metadaten und Umbenennen brauchen für HEIC/HEIF einen anderen Weg, z. B. ein XMP-Sidecar (vgl. 4.2).
-  - **Betroffene Dateien:** `src/ImageIndexer.cpp`, ggf. `CMakeLists.txt`, Packaging (AppImage, DMG, Windows)
+    - Exiv2 liest Metadaten aus HEIF (BMFF-Unterstützung), schreibt sie aber nicht. Adress-Lookup, Default-Metadaten und das Bearbeiten der Metadaten im `PictureWidget` brauchen für HEIC/HEIF einen anderen Weg, z. B. ein XMP-Sidecar (vgl. 4.2). Das Umbenennen liest nur den Aufnahmezeitpunkt und ist nicht betroffen; gibt es Sidecars, muss es sie mit umbenennen.
+  - **Betroffene Dateien:** `src/ImageIndexer.cpp`, `include/rz_photo.hpp`, `include/picture_widget.h`, ggf. `CMakeLists.txt`, Packaging (AppImage, DMG, Windows)
 
 - [ ] **3.5 Funktionen aus den Rust-Projekten nutzen bzw. übernehmen**
   - **Ziel:** Funktionen und Features aus den folgenden Projekten werden nach Möglichkeit genutzt oder übernommen. Details sind zu klären.
