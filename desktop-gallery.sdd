@@ -28,9 +28,5 @@ Must not:
   Manually edit generated files such as include/rz_config.hpp (generated from configure/rz_config.hpp.in via CMake).
 
 References:
-  ./docs/SpecDD_SpecKit_Integration_EN.md
-  ./docs/SpecDD_SpecKit_Integration_DE.md
-  ./docs/SDD-Howto_en.md
-  ./docs/SDD-Howto_de.md
-  ./docs/AI_Workflow_DE.md
-  ./docs/AI_Workflow_EN.md
+  ./.specdd/bootstrap.project.md
+  ./sdd.config.yaml

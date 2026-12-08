@@ -1,41 +1,35 @@
-<!-- START doctoc generated TOC please keep comment here to allow auto update -->
-<!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
-**Table of Contents**
-
-- [name: Feature Specification (Spec Kit)
-about: Propose a new feature, geocoding adapter, metadata mapping rule, or UI enhancement.
-title: 'Feature: '
-labels: 'feature, spec-kit'
-assignees: ''](#name-feature-specification-spec-kit%0Aabout-propose-a-new-feature-geocoding-adapter-metadata-mapping-rule-or-ui-enhancement%0Atitle-feature-%0Alabels-feature-spec-kit%0Aassignees-)
-- [Feature Intent](#feature-intent)
-- [Scope](#scope)
-- [SpecDD Architecture Alignment (Drift Control)](#specdd-architecture-alignment-drift-control)
-- [Acceptance Criteria](#acceptance-criteria)
-
-<!-- END doctoc generated TOC please keep comment here to allow auto update -->
-
 ---
-name: Feature Specification (Spec Kit)
-about: Propose a new feature, geocoding adapter, metadata mapping rule, or UI enhancement.
-title: 'Feature: '
-labels: 'feature, spec-kit'
+name: Feature (sdd)
+about: Propose a feature, geocoding adapter, metadata mapping rule, UI enhancement or other change, managed with sdd.
+title: 'feat: '
+labels: ''
 assignees: ''
 ---
+<!-- DOCTOC SKIP -->
 
-## Feature Intent
-*Describe what the feature does and why it is needed. Keep it concise.*
+## Intent
+*What should change, and why? Keep it to a few sentences.*
+
+## Feature slug
+*Kebab-case slug for `sdd new --feature <slug>`, e.g. `cancellable-lookup`. Leave empty for a small change without PRD.*
 
 ## Scope
-*What components (UI / Widgets, ImageIndexer, Photo/Exiv2, Regeocode, UploadManager, DatabaseManager) does this affect?*
+*Which components does this touch (UI / Widgets, ImageIndexer, Photo/Exiv2, Regeocode, UploadManager, DatabaseManager, build, CI, docs)? List the paths you expect to change; they become `touches:` in the PRD.*
 
-## SpecDD Architecture Alignment (Drift Control)
-Please confirm that this feature respects the global `desktop-gallery` constraints defined in `.sdd` files:
-- [ ] **Architecture & Threading:** MVC layering is maintained and the Qt GUI thread is never blocked by heavy I/O or network calls.
-- [ ] **Security:** API keys and JWT tokens are not hardcoded; SQLite queries use prepared statements (`QSqlQuery::prepare`).
-- [ ] **Data Model:** Core SQLite schemas in `DatabaseManager` remain intact, and EXIF/IPTC/XMP synchronization via `Photo` is preserved.
-- [ ] **Standards:** SPDX MIT headers, English code comments, `tr()` i18n support, and C++26 (Linux) / C++23 (Windows) compatibility are maintained.
+## Constitution check (`desktop-gallery.sdd`)
+- [ ] **Architecture & Threading:** MVC layering is kept; the Qt GUI thread is never blocked by heavy I/O or network calls.
+- [ ] **Security:** no hardcoded API keys or tokens; SQLite queries use prepared statements (`QSqlQuery::prepare`).
+- [ ] **Data Model:** SQLite schema in `DatabaseManager` and EXIF/IPTC/XMP synchronisation via `Photo` stay intact.
+- [ ] **Standards:** SPDX MIT headers, English code comments, `tr()` for UI strings, C++26 (Linux) / C++23 (Windows, macOS).
+- [ ] **ADR:** a new dependency, service, storage layer, protocol, security or deployment model has an ADR in `docs/adr/` first.
 
-## Acceptance Criteria
-- [ ] Criterion 1
-- [ ] Criterion 2
-- [ ] CHANGELOG.md and README.md are up-to-date
+## Acceptance criteria
+*Each criterion gets an id and at least one test that names it, e.g. `// <slug> AC-1: <what the test checks>`.*
+
+- [ ] AC-1: …
+- [ ] AC-2: …
+
+## Definition of done
+- [ ] PRD, Tech Spec and Plan exist (`sdd new --feature <slug>`), if the change needs them.
+- [ ] `sdd gate pre-merge` passes locally and in CI.
+- [ ] CHANGELOG.md, README and developer docs are up to date.

@@ -191,7 +191,7 @@ cmake --build .
 
 # Architecture Overview
 
-**Desktop-Gallery** is a high-performance, multithreaded desktop application designed for managing, editing, and distributing digital photography. It is built using **modern C++ (C++26 on Linux / C++23 on Windows & macOS)** and the **Qt 6 Framework**, following **Spec-Driven Development (SpecDD & GitHub Spec Kit)**.
+**Desktop-Gallery** is a high-performance, multithreaded desktop application designed for managing, editing, and distributing digital photography. It is built using **modern C++ (C++26 on Linux / C++23 on Windows & macOS)** and the **Qt 6 Framework**, following **Spec-Driven Development (SpecDD constitution, checked with the `sdd` CLI)**.
 
 The application follows a **Model-View-Controller (MVC)** architectural pattern, leveraging Qt's efficient signal/slot mechanism for event-driven communication and SQLite for persistent data storage.
 

@@ -14,6 +14,7 @@ and this project adheres to Semantic Versioning.
 - **Accurate Geo Metadata:** The address lookup writes the field set of the Crow reverse-geocoder photo CLI: `Xmp.dc.AddressEnglish`, `AddressLocal`, `CountryCode`; `Xmp.photoshop.Country`, `CountryCode`, `State`, `City`, `Continent`, `Cca2`, `Cca3`, `Capital`, `Timezone`, `FlagUnicode`, `CountryLocal`, `StateLocal`, `CityLocal`; and `Iptc.Application2.CountryCode`, `CountryName`, `ProvinceState`, `City`. Country details come from the bundled `countries.json` ([mledoze/countries](https://github.com/mledoze/countries), ODbL) and `emoji_flags.json`. All geocoding adapters now return country, state and city; the dual-language lookup keeps the local details.
 - **Encrypted Geocoding Configuration Editor:** New **Settings > Geocoding...** dialog to edit any number of `type = geocoding` API entries (system-generated read-only section name, free-text adapter name, provider, URI, masked API key, daily limit, timeout, slowdown). Providers (response adapters: Nominatim, Google, OpenCage, Bing) are registered in one place, `regeocode::create_adapters()`; INI entries select them via the new `Provider` key, legacy files fall back to `Adapter`. The new per-API `slowdown` key (seconds, default `1`) enforces a minimum interval between requests, e.g. for the Nominatim usage policy. The configuration is stored encrypted (Argon2id key derivation, AES-256-GCM, file extension `.geoenc`) at a user-chosen path; plaintext INI files can be imported. Non-geocoding sections are preserved and strategy lists follow renamed or removed entries. Requires OpenSSL 3.2 or newer.
 - **Remove Album:** The folder navigation supports multi-selection and a **Remove Album...** context menu action (with confirmation) that removes the selected albums including all subfolders from the navigation and their image entries from the SQLite cache. Files on disk are not touched.
+- **Spec-Driven Development with sdd:** The project is checked with the `sdd` CLI. `sdd.config.yaml` uses the existing SpecDD constitution `desktop-gallery.sdd` and declares its grammar via `constitution_sections`, so the baseline `.sdd/baseline.json` is empty; the new `sdd` workflow runs `sdd gate pre-merge` on every pull request. `.specdd/bootstrap.project.md` describes the sdd workflow, and the feature issue template follows the sdd workflow. New features start with `sdd new --feature <slug>`; the existing specs under `specs/features/` are unchanged.
 
 ### Changed
 
@@ -21,6 +22,12 @@ and this project adheres to Semantic Versioning.
 - **Location Metadata Refresh:** Before writing, the lookup removes all fields of the set and the obsolete `Xmp.dc.address_english`, `address_local`, `country_code` and `timezone`, so no stale value remains. The **Default API (Nominatim)** lookup now uses the same flow (bundled `default-geocoding.ini`, incl. `slowdown`) and no longer writes `Iptc.Application2.SubLocation`, `Xmp.iptc.Location`, `Xmp.iptc.CountryCode` or the creator contact address fields.
 - **Address Lookup:** Uses only the decrypted encrypted geocoding configuration and asks for its password once per session. The plaintext **Set Regeocode INI Path...** action was replaced by **Geocoding...**; the INI comments are not preserved when saving.
 - **Clear Database Cache:** Now also empties the folder navigation, resets the `AUTOINCREMENT` sequence, compacts the database via `VACUUM`, and runs off the GUI thread on a dedicated SQLite connection.
+- **Table of Contents:** The doctoc action only updates tracked `README*.md` files, so it no longer inserts a table of contents above the YAML frontmatter of sdd artifacts.
+
+### Removed
+
+- **GitHub Spec Kit:** Removed `.github/spec-kit/` and the SpecDD/Spec Kit integration, AI workflow and SDD how-to documents; feature work now follows the sdd workflow.
+- **v1.1.0 dependency reports:** Removed the outdated `docs/sbom_linux_v1.1.0.json` and `docs/depdiscover_linux_v1.1.0.*`.
 
 ## [1.2.0] - 2026-10-31
 

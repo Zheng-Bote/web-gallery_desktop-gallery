@@ -20,7 +20,7 @@ inputs:
     required: false
 
   TARGET_PATHS:
-    description: Target file path. (Comma separated, @see https://github.com/thlorenz/doctoc#adding-toc-to-individual-files)
+    description: Target file path. The action only processes tracked README*.md files.
     default: "README*.md"
     required: false
   TOC_TITLE:
@@ -36,5 +36,5 @@ runs:
   steps:
     - name: create TOC of Markdown files
       id: doctoc
-      run: node ./.github/actions/doctoc/dist/index.js . --github --title '**Table of Contents**'
+      run: node ./.github/actions/doctoc/dist/index.js $(git ls-files -- '*README*.md') --github --title '**Table of Contents**'
       shell: bash

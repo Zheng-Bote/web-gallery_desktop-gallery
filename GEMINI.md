@@ -1,3 +1,6 @@
+<!-- sdd:agents -->
+Lies zuerst @AGENTS.md — Verfassung, Präzedenz und Ablauf dieses Projekts (sdd).
+
 Before working on this project, read `.specdd/bootstrap.md`.
 
 Assume the role, rules, workflow, and implementation constraints described in SpecDD. Treat SpecDD specs as
