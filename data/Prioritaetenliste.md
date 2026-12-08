@@ -72,8 +72,9 @@
   - **Ziel:** Die Galerie liest genau diese Formate ein: `*.jpg`, `*.jpeg`, `*.png`, `*.tif`, `*.tiff`, `*.bmp`, `*.heic`, `*.heif`, unabhängig von Groß-/Kleinschreibung.
   - **Stand:** Der `ImageIndexer` liest heute `jpg`, `jpeg`, `png`, `webp`, `tiff` und `bmp` (nur klein oder ganz groß geschrieben); `*.tif` und HEIC/HEIF fehlen.
   - **Maßnahme:** Filterliste im `ImageIndexer` anpassen; WebP wird nicht mehr eingelesen (der WebP-Export bleibt). Bereits indizierte WebP-Einträge beim nächsten Scan aus dem Cache entfernen.
+  - **Plugin:** Qt 6 liest HEIC/HEIF nicht von Haus aus. Genutzt wird das `qt-heic-image-plugin` (basiert auf libheif); damit lassen sich HEIC/HEIF-Dateien in Qt- und KDE-Anwendungen lesen und schreiben. Es ist eine neue Abhängigkeit und braucht ein ADR.
   - **Zu klären:**
-    - Qt 6 liest HEIC/HEIF nicht von Haus aus. Ein Image-Plugin (z. B. KImageFormats mit libheif) ist je Plattform (Linux, macOS, Windows) zu prüfen und mitzuliefern; das ist eine neue Abhängigkeit und braucht ein ADR.
+    - Bau und Mitlieferung von Plugin und libheif je Plattform (Linux/AppImage, macOS/DMG, Windows).
     - Exiv2 liest Metadaten aus HEIF (BMFF-Unterstützung), schreibt sie aber nicht. Adress-Lookup, Default-Metadaten und Umbenennen brauchen für HEIC/HEIF einen anderen Weg, z. B. ein XMP-Sidecar (vgl. 4.2).
   - **Betroffene Dateien:** `src/ImageIndexer.cpp`, ggf. `CMakeLists.txt`, Packaging (AppImage, DMG, Windows)
 
