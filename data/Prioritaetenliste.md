@@ -7,14 +7,14 @@
   - [🟠 Priorität 2: Qualitätssicherung](#-priorit%C3%A4t-2-qualit%C3%A4tssicherung)
   - [🟡 Priorität 3: Erweiterungen mit hohem Nutzen](#-priorit%C3%A4t-3-erweiterungen-mit-hohem-nutzen)
   - [🟢 Priorität 4: Komfort](#-priorit%C3%A4t-4-komfort)
-  - [Empfohlene Reihenfolge für Spec Kit Features (`/speckit.specify`)](#empfohlene-reihenfolge-f%C3%BCr-spec-kit-features-speckitspecify)
+  - [Empfohlene Reihenfolge der Features](#empfohlene-reihenfolge-der-features)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
 # Prioritätenliste: Robustheit, Qualitätssicherung & Erweiterungen (`desktop-gallery`)
 
-**Stand:** 2026-12-06 (ersetzt die abgeschlossene Liste zur Analyse „Sicherheit, Stabilität & Performance“; deren Befunde STAB-01…07, SEC-01…04 und PERF-01…05 sind umgesetzt und im `CHANGELOG.md` dokumentiert).
-**Ziel:** Strukturierte, schrittweise Abarbeitung gemäß SpecDD (`desktop-gallery.sdd`) und GitHub Spec Kit.
+**Stand:** 2026-12-06, ergänzt 2026-12-08 um 3.4 und 3.5 (ersetzt die abgeschlossene Liste zur Analyse „Sicherheit, Stabilität & Performance“; deren Befunde STAB-01…07, SEC-01…04 und PERF-01…05 sind umgesetzt und im `CHANGELOG.md` dokumentiert).
+**Ziel:** Strukturierte, schrittweise Abarbeitung gemäß der Verfassung `desktop-gallery.sdd` und dem sdd-Ablauf (ADR 0001).
 
 ---
 
@@ -68,6 +68,23 @@
   - **Umgesetzt:** Sprache des lokalen Lookups und `Xmp.photoshop.Continent` kommen aus der mitgelieferten GeoNames-Datei `countryInfo.txt`.
   - **Offen:** Abgleich im `reverse-geocoder` (Rust), damit beide Tools wieder gleiche Metadaten schreiben.
 
+- [ ] **3.4 Eingelesene Bildformate: JPG/JPEG, PNG, TIFF, BMP, HEIC/HEIF**
+  - **Ziel:** Die Galerie liest genau diese Formate ein: `*.jpg`, `*.jpeg`, `*.png`, `*.tif`, `*.tiff`, `*.bmp`, `*.heic`, `*.heif`, unabhängig von Groß-/Kleinschreibung.
+  - **Stand:** Der `ImageIndexer` liest heute `jpg`, `jpeg`, `png`, `webp`, `tiff` und `bmp` (nur klein oder ganz groß geschrieben); `*.tif` und HEIC/HEIF fehlen. Weitere Formatlisten stehen in `Photo::allSupportedTypes` und `Photo::metaSupportedTypes` (`include/rz_photo.hpp`) und in `PictureWidget::validMetaImageTypes` (`include/picture_widget.h`); alle enthalten noch `webp`, keine enthält HEIC/HEIF.
+  - **Maßnahme:** Alle Formatlisten auf eine gemeinsame Definition zurückführen und anpassen, dabei Lesen und Schreiben von Metadaten getrennt angeben; WebP wird nicht mehr eingelesen (der WebP-Export bleibt). Bereits indizierte WebP-Einträge beim nächsten Scan aus dem Cache entfernen.
+  - **Plugin:** Qt 6 liest HEIC/HEIF nicht von Haus aus. Genutzt wird das `qt-heic-image-plugin` (basiert auf libheif); damit lassen sich HEIC/HEIF-Dateien in Qt- und KDE-Anwendungen lesen und schreiben. Es ist eine neue Abhängigkeit und braucht ein ADR.
+  - **Zu klären:**
+    - Bau und Mitlieferung von Plugin und libheif je Plattform (Linux/AppImage, macOS/DMG, Windows).
+    - Exiv2 liest Metadaten aus HEIF (BMFF-Unterstützung), schreibt sie aber nicht. Adress-Lookup, Default-Metadaten und das Bearbeiten der Metadaten im `PictureWidget` brauchen für HEIC/HEIF einen anderen Weg, z. B. ein XMP-Sidecar (vgl. 4.2). Das Umbenennen liest nur den Aufnahmezeitpunkt und ist nicht betroffen; gibt es Sidecars, muss es sie mit umbenennen.
+  - **Betroffene Dateien:** `src/ImageIndexer.cpp`, `include/rz_photo.hpp`, `include/picture_widget.h`, ggf. `CMakeLists.txt`, Packaging (AppImage, DMG, Windows)
+
+- [ ] **3.5 Funktionen aus den Rust-Projekten nutzen bzw. übernehmen**
+  - **Ziel:** Funktionen und Features aus den folgenden Projekten werden nach Möglichkeit genutzt oder übernommen. Details sind zu klären.
+    - `wasm_geo-host`: Medienverarbeitung als Pipeline (Anreicherung, Geolokalisierung, Tagging, Duplikaterkennung, Wetter, OCR u. a.).
+    - `photo_desc`: lokale Bildbeschreibung und Schlagwörter (JSON) mit Ollama Vision-Language-Modellen.
+    - `PhotoPersons`: lokale Gesichtserkennung; Gesichter finden, gruppieren, Personen benennen.
+  - **Zu klären:** welche Funktionen konkret; Integrationsweg (Aufruf als CLI, Bibliothek über FFI, gemeinsame Datenbank oder nur gemeinsames Metadatenformat in XMP/IPTC); Verhalten ohne installierte Rust-Tools; Plattformen. Jede Integration ist eine neue Abhängigkeit oder ein neuer Prozess und braucht ein ADR.
+
 ---
 
 ## 🟢 Priorität 4: Komfort
@@ -80,9 +97,11 @@
 
 ---
 
-## Empfohlene Reihenfolge für Spec Kit Features (`/speckit.specify`)
+## Empfohlene Reihenfolge der Features
 
-| Arbeitspaket | Enthaltene Punkte | Vorgeschlagener Feature-Name (`specs/features/...`) |
+Jedes Paket startet mit `sdd new --feature <slug>` (PRD, Tech Spec, Plan); der Slug steht in der Tabelle.
+
+| Arbeitspaket | Enthaltene Punkte | Feature-Slug |
 | :--- | :--- | :--- |
 | **Paket 1** | 1.1, 1.2 | `lookup-robustness` |
 | **Paket 2** | 1.3, 1.4 | `navigation-persistence-and-safe-filter` |
@@ -90,3 +109,5 @@
 | **Paket 4** | 3.1 | `gpx-geotagging` |
 | **Paket 5** | 3.2, 3.3 | `location-filter-and-local-language` |
 | **Paket 6** | 4.1, 4.2 | `folder-watch-and-metadata-backup` |
+| **Paket 7** | 3.4 | `image-formats-heic` |
+| **Paket 8** | 3.5 | `rust-tools-integration` (erst nach Klärung der Details) |

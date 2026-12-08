@@ -1,6 +1,6 @@
 version: 1
 profile: standard
-language: de
+language: en
 # SpecDD grammar of desktop-gallery.sdd (SDD-002b).
 constitution_sections: [Purpose, Platform, Owns, Can modify, Must, Must not, Forbids, References]
 # Streckenprofil (ADR 0009): "bmad" ergänzt Initiative und Epics und schaltet SDD-080 bis SDD-082 ein.
@@ -34,7 +34,13 @@ thresholds:
   # Layer des Projekts als Pfad-Globs, z. B.:
   #   - internal/api/**
   #   - internal/storage/**
-  layers: []
+  layers:
+    # Presentation (Qt Widgets, dialogs, .ui forms)
+    - "{src,include}/{MainWindow,MapWindow,picture_widget,DefaultMetaWidget,GeocodingConfigDialog,ThumbnailDelegate,LoginDialog}.*"
+    # Business logic (indexer, Exiv2 wrapper, geocoding, upload, config crypto)
+    - "{src,include}/{regeocode/**,ImageIndexer.*,rz_photo.*,UploadManager.*,GeoMetadata.*,EncryptedConfig.*}"
+    # Persistence (SQLite)
+    - "{src,include}/DatabaseManager.*"
   # PRD und Tech Spec sind Pflicht, wenn touched_paths getroffen wird
   # ODER mindestens min_layers_touched Layer berührt werden.
   # Solange beide Listen leer sind, greift die Schwelle nie.
@@ -49,3 +55,8 @@ exclude:
   - node_modules/**
   - .git/**
   - build/**
+  - build-*/**
+  - cmake-build-*/**
+  - build_appimage/**
+  - AppDir/**
+  - .cache/**
