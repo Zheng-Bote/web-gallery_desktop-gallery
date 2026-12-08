@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-08
 supersedes: []
 references: [desktop-gallery.sdd, sdd.config.yaml, .specdd/bootstrap.project.md]

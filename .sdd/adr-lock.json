@@ -1,4 +1,6 @@
 {
   "version": 1,
-  "entries": {}
+  "entries": {
+    "docs/adr/0001-sdd-governance.md": "b220567668eb477193cd2bff40c44a156497c001d78936769b31bd562b7430be"
+  }
 }
