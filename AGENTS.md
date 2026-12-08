@@ -1,3 +1,6 @@
+<!-- sdd:agents -->
+> **sdd:** [`desktop-gallery.sdd`](desktop-gallery.sdd) ist das ranghöchste Artefakt; ihre Regeln gelten für jede Änderung. Reihenfolge bei Widersprüchen: Verfassung → ADR → Tech Spec → PRD → Plan. Ablauf: Idee → PRD → Tech Spec → Plan → Tests je Kriterium → Umsetzung → `sdd gate pre-merge` → Merge → Release → Archiv. Arbeitsweise: Issue mit Vorlage, Feature-Branch, Pull Request mit `Closes #<n>` — nie direkt auf dem Standard-Branch. Baseline, ADR-Lockfile, `sdd adopt --apply`, das Entscheiden eines ADR und das Mergen entscheidet der Mensch.
+
 <!-- START doctoc generated TOC please keep comment here to allow auto update -->
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
 **Table of Contents**
