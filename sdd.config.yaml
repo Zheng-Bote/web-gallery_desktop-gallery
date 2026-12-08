@@ -1,6 +1,8 @@
 version: 1
 profile: standard
 language: de
+# SpecDD grammar of desktop-gallery.sdd (SDD-002b).
+constitution_sections: [Purpose, Platform, Owns, Can modify, Must, Must not, Forbids, References]
 # Streckenprofil (ADR 0009): "bmad" ergänzt Initiative und Epics und schaltet SDD-080 bis SDD-082 ein.
 # pipeline: "bmad"
 
