@@ -46,3 +46,4 @@ exclude:
   - vendor/**
   - node_modules/**
   - .git/**
+  - build/**
