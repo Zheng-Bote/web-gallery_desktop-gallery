@@ -79,6 +79,19 @@ Blocks readBlocks(const QString &path) {
   return blocks;
 }
 
+/// Add one Exif tag that was not part of the backup.
+bool addTag(const QString &path, const QString &key, const QString &value) {
+  try {
+    auto image = Exiv2::ImageFactory::open(path.toStdString());
+    image->readMetadata();
+    image->exifData()[key.toStdString()] = value.toStdString();
+    image->writeMetadata();
+    return true;
+  } catch (const Exiv2::Error &) {
+    return false;
+  }
+}
+
 } // namespace
 
 class TestMetadataBackup : public QObject {
@@ -87,9 +100,13 @@ class TestMetadataBackup : public QObject {
 private slots:
   void backupFailureSkipsFile_ac7();
   void roundTrip_ac8();
+  void roundTripRemovesAddedTag_ac8();
   void restoreRename_ac9();
+  void restoreRenameCollision_ac9();
   void restoreSkipsMissing_ac9();
+  void truncatedManifestLine_ac9();
   void keepsNewest20_ac10();
+  void mixedOpsSameSecond_ac10();
 };
 
 void TestMetadataBackup::backupFailureSkipsFile_ac7() {
@@ -150,6 +167,42 @@ void TestMetadataBackup::roundTrip_ac8() {
   QCOMPARE(after.xmp, before.xmp);
 }
 
+void TestMetadataBackup::roundTripRemovesAddedTag_ac8() {
+  // folder-watch-and-metadata-backup AC-8: a tag added after the backup is not
+  // part of the restore and disappears, so the file matches the state before
+  // the operation.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const QString root = QDir(temp.path()).filePath("backups");
+  const QString imagePath =
+      QDir::cleanPath(QDir(temp.path()).filePath("photo.jpg"));
+  QVERIFY(writeJpeg(imagePath));
+  QVERIFY(writeTags(imagePath, QStringLiteral("Original Artist"),
+                    QStringLiteral("Original Caption"),
+                    QStringLiteral("Original Title")));
+  const Blocks before = readBlocks(imagePath);
+
+  auto result = MetadataBackup::begin(MetadataBackup::Operation::DefaultAll,
+                                      root);
+  QVERIFY(result.has_value());
+  QVERIFY(result->backupMetadata(imagePath));
+
+  const QString addedKey = QStringLiteral("Exif.Image.Copyright");
+  QVERIFY(addTag(imagePath, addedKey, QStringLiteral("Added later")));
+  QVERIFY(readBlocks(imagePath).exif.contains(addedKey));
+
+  const QList<MetadataBackup::Info> backups = MetadataBackup::list(root);
+  QCOMPARE(backups.size(), 1);
+  const MetadataBackup::RestoreResult restored =
+      MetadataBackup::restore(backups.first().dir);
+  QCOMPARE(restored.restored, 1);
+  QVERIFY(restored.error.isEmpty());
+
+  const Blocks after = readBlocks(imagePath);
+  QCOMPARE(after.exif, before.exif);
+  QVERIFY(!after.exif.contains(addedKey));
+}
+
 void TestMetadataBackup::restoreRename_ac9() {
   // folder-watch-and-metadata-backup AC-9: a recorded rename is reverted when
   // the new file exists and the old name is free.
@@ -181,6 +234,39 @@ void TestMetadataBackup::restoreRename_ac9() {
   QVERIFY(!QFile::exists(newPath));
 }
 
+void TestMetadataBackup::restoreRenameCollision_ac9() {
+  // folder-watch-and-metadata-backup AC-9: a rename is not reverted when the
+  // old name is taken; the file is reported as skipped and nothing is
+  // overwritten.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const QString root = QDir(temp.path()).filePath("backups");
+  const QString oldPath =
+      QDir::cleanPath(QDir(temp.path()).filePath("old.jpg"));
+  const QString newPath =
+      QDir::cleanPath(QDir(temp.path()).filePath("new.jpg"));
+  QVERIFY(writeJpeg(oldPath));
+
+  auto result = MetadataBackup::begin(MetadataBackup::Operation::Rename, root);
+  QVERIFY(result.has_value());
+  QVERIFY(QFile::rename(oldPath, newPath));
+  QVERIFY(result->recordRename(oldPath, newPath));
+
+  // Another file occupies the old name before the restore.
+  QVERIFY(writeJpeg(oldPath));
+
+  const QList<MetadataBackup::Info> backups = MetadataBackup::list(root);
+  QCOMPARE(backups.size(), 1);
+  const MetadataBackup::RestoreResult restored =
+      MetadataBackup::restore(backups.first().dir);
+
+  QCOMPARE(restored.restored, 0);
+  QVERIFY(restored.skipped.contains(newPath));
+  QVERIFY(restored.changedPaths.isEmpty());
+  QVERIFY(QFile::exists(oldPath));
+  QVERIFY(QFile::exists(newPath));
+}
+
 void TestMetadataBackup::restoreSkipsMissing_ac9() {
   // folder-watch-and-metadata-backup AC-9: a file that vanished between backup
   // and restore is reported as skipped instead of aborting the restore.
@@ -206,6 +292,36 @@ void TestMetadataBackup::restoreSkipsMissing_ac9() {
   QVERIFY(restored.skipped.contains(imagePath));
 }
 
+void TestMetadataBackup::truncatedManifestLine_ac9() {
+  // folder-watch-and-metadata-backup AC-9: a truncated line (for example from
+  // a crash) is not a manifest entry and does not break the restore.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const QString root = QDir(temp.path()).filePath("backups");
+  const QString imagePath =
+      QDir::cleanPath(QDir(temp.path()).filePath("photo.jpg"));
+  QVERIFY(writeJpeg(imagePath));
+
+  auto result = MetadataBackup::begin(MetadataBackup::Operation::DefaultGps,
+                                      root);
+  QVERIFY(result.has_value());
+  QVERIFY(result->backupMetadata(imagePath));
+
+  const QString dir = MetadataBackup::list(root).constFirst().dir;
+  QFile manifest(QDir(dir).filePath("manifest.jsonl"));
+  QVERIFY(manifest.open(QIODevice::Append | QIODevice::WriteOnly));
+  const QByteArray truncated("{\"file\": \"broken.jpg\", \"exv\":");
+  QCOMPARE(manifest.write(truncated), truncated.size());
+  manifest.close();
+
+  QCOMPARE(MetadataBackup::list(root).constFirst().files, 1);
+  const MetadataBackup::RestoreResult restored =
+      MetadataBackup::restore(dir);
+  QCOMPARE(restored.restored, 1);
+  QVERIFY(restored.skipped.isEmpty());
+  QVERIFY(restored.error.isEmpty());
+}
+
 void TestMetadataBackup::keepsNewest20_ac10() {
   // folder-watch-and-metadata-backup AC-10: starting a new operation deletes
   // all but the 20 newest operations.
@@ -227,6 +343,31 @@ void TestMetadataBackup::keepsNewest20_ac10() {
 
   QCOMPARE(MetadataBackup::list(root).size(), 20);
   QVERIFY(!QDir(firstDir).exists());
+}
+
+void TestMetadataBackup::mixedOpsSameSecond_ac10() {
+  // folder-watch-and-metadata-backup AC-10: the suffix is assigned across all
+  // operations of the same second, so pruning keeps the directory that was
+  // just created even when the operations differ.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const QString root = QDir(temp.path()).filePath("backups");
+
+  auto first = MetadataBackup::begin(MetadataBackup::Operation::DefaultAll,
+                                     root, 2);
+  QVERIFY(first.has_value());
+  auto second =
+      MetadataBackup::begin(MetadataBackup::Operation::Rename, root, 2);
+  QVERIFY(second.has_value());
+  auto third =
+      MetadataBackup::begin(MetadataBackup::Operation::DefaultGps, root, 2);
+  QVERIFY(third.has_value());
+
+  const QList<MetadataBackup::Info> backups = MetadataBackup::list(root);
+  QCOMPARE(backups.size(), 2);
+  QCOMPARE(backups.at(0).op, MetadataBackup::Operation::DefaultGps);
+  QVERIFY(QDir(backups.at(0).dir).exists());
+  QCOMPARE(backups.at(1).op, MetadataBackup::Operation::Rename);
 }
 
 int main(int argc, char *argv[]) {

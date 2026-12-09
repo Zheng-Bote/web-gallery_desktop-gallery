@@ -71,7 +71,11 @@ private slots:
 
   void removesMissing_ac3();
   void prefixWithPercent_ac3();
+  void prefixWithUnderscore_ac3();
+  void nonRecursiveKeepsSubfolders_ac3();
+  void cancelledScanDeletesNothing_ac3();
   void skipsExcluded_ac12();
+  void excludedPrefixCollision_ac12();
 };
 
 void TestImageIndexer::initTestCase() {
@@ -161,6 +165,102 @@ void TestImageIndexer::prefixWithPercent_ac3() {
   QVERIFY(paths.contains(decoyPath));
 }
 
+void TestImageIndexer::prefixWithUnderscore_ac3() {
+  // folder-watch-and-metadata-backup AC-3: '_' in a folder name stays literal
+  // in the scan area, so a scan of "album_1" does not touch "albumX1".
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  QDir root(temp.path());
+  QVERIFY(root.mkdir("album_1"));
+  QVERIFY(root.mkdir("albumX1"));
+  QDir underscoreDir(root.filePath("album_1"));
+  QDir decoyDir(root.filePath("albumX1"));
+
+  QString underscorePath;
+  QString decoyPath;
+  QVERIFY(writeJpeg(underscoreDir, "one.jpg", &underscorePath));
+  QVERIFY(writeJpeg(decoyDir, "one.jpg", &decoyPath));
+
+  ImageIndexer firstScan(root.path(), true);
+  firstScan.run();
+  QCOMPARE(indexedPaths().size(), 2);
+
+  QVERIFY(QFile::remove(underscorePath));
+
+  ImageIndexer secondScan(underscoreDir.absolutePath(), true);
+  secondScan.run();
+
+  const QSet<QString> paths = indexedPaths();
+  QVERIFY(!paths.contains(underscorePath));
+  QVERIFY(paths.contains(decoyPath));
+}
+
+void TestImageIndexer::nonRecursiveKeepsSubfolders_ac3() {
+  // folder-watch-and-metadata-backup AC-3: a non-recursive scan only owns the
+  // rows whose folder_path is the scanned folder. A vanished file in a
+  // subfolder stays untouched until that subfolder is scanned.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  QDir root(temp.path());
+  QVERIFY(root.mkdir("sub"));
+  QDir sub(root.filePath("sub"));
+
+  QString rootPath;
+  QString subPath;
+  QVERIFY(writeJpeg(root, "top.jpg", &rootPath));
+  QVERIFY(writeJpeg(sub, "deep.jpg", &subPath));
+
+  ImageIndexer recursiveScan(root.path(), true);
+  recursiveScan.run();
+  QCOMPARE(indexedPaths().size(), 2);
+
+  QVERIFY(QFile::remove(subPath));
+
+  ImageIndexer plainScan(root.path(), false);
+  QSignalSpy changedSpy(&plainScan, &ImageIndexer::filesChanged);
+  plainScan.run();
+
+  QCOMPARE(changedSpy.count(), 1);
+  QVERIFY(!changedSet(changedSpy).contains(subPath));
+  const QSet<QString> paths = indexedPaths();
+  QCOMPARE(paths.size(), 2);
+  QVERIFY(paths.contains(rootPath));
+  QVERIFY(paths.contains(subPath));
+}
+
+void TestImageIndexer::cancelledScanDeletesNothing_ac3() {
+  // folder-watch-and-metadata-backup AC-3: a cancelled scan rolls its
+  // transaction back, so it deletes neither the vanished file nor anything
+  // else and reports no changed paths.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  QDir root(temp.path());
+
+  QString keepPath;
+  QString gonePath;
+  QVERIFY(writeJpeg(root, "keep.jpg", &keepPath));
+  QVERIFY(writeJpeg(root, "gone.jpg", &gonePath));
+
+  ImageIndexer firstScan(root.path(), true);
+  firstScan.run();
+  QCOMPARE(indexedPaths().size(), 2);
+
+  QVERIFY(QFile::remove(gonePath));
+
+  ImageIndexer cancelledScan(root.path(), true);
+  QSignalSpy changedSpy(&cancelledScan, &ImageIndexer::filesChanged);
+  QSignalSpy finishedSpy(&cancelledScan, &ImageIndexer::finished);
+  cancelledScan.cancel();
+  cancelledScan.run();
+
+  QCOMPARE(changedSpy.count(), 0);
+  QCOMPARE(finishedSpy.count(), 1);
+  const QSet<QString> paths = indexedPaths();
+  QCOMPARE(paths.size(), 2);
+  QVERIFY(paths.contains(keepPath));
+  QVERIFY(paths.contains(gonePath));
+}
+
 void TestImageIndexer::skipsExcluded_ac12() {
   // folder-watch-and-metadata-backup AC-12: an excluded subfolder and its
   // files are not indexed, and filesChanged does not report them.
@@ -191,6 +291,31 @@ void TestImageIndexer::skipsExcluded_ac12() {
 
   QCOMPARE(changedSpy.count(), 1);
   QVERIFY(!changedSet(changedSpy).contains(skippedPath));
+}
+
+void TestImageIndexer::excludedPrefixCollision_ac12() {
+  // folder-watch-and-metadata-backup AC-12: "/skip" does not exclude "/skip2";
+  // the folder comparison uses an appended '/'.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  QDir root(temp.path());
+  QVERIFY(root.mkdir("skip"));
+  QVERIFY(root.mkdir("skip2"));
+  QDir skipDir(root.filePath("skip"));
+  QDir skip2Dir(root.filePath("skip2"));
+
+  QString skippedPath;
+  QString keptPath;
+  QVERIFY(writeJpeg(skipDir, "hidden.jpg", &skippedPath));
+  QVERIFY(writeJpeg(skip2Dir, "shown.jpg", &keptPath));
+
+  const QStringList excluded = {QDir::cleanPath(skipDir.absolutePath())};
+  ImageIndexer scan(root.path(), true, excluded);
+  scan.run();
+
+  const QSet<QString> paths = indexedPaths();
+  QVERIFY(!paths.contains(skippedPath));
+  QVERIFY(paths.contains(keptPath));
 }
 
 int main(int argc, char *argv[]) {
