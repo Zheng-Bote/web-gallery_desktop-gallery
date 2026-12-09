@@ -1190,6 +1190,16 @@ Skipped %2 files:
         <translation>WebP Export</translation>
     </message>
     <message>
+        <location filename="../src/picture_widget.cpp" line="737"/>
+        <source>Rotate</source>
+        <translation>Rotate</translation>
+    </message>
+    <message>
+        <location filename="../src/picture_widget.cpp" line="738"/>
+        <source>Rotation is disabled for HEIC/HEIF files. The image file is not modified.</source>
+        <translation>Rotation is disabled for HEIC/HEIF files. The image file is not modified.</translation>
+    </message>
+    <message>
         <location filename="../src/picture_widget.cpp" line="740"/>
         <location filename="../src/picture_widget.cpp" line="796"/>
         <location filename="../src/picture_widget.cpp" line="800"/>

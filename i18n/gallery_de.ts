@@ -1234,6 +1234,16 @@ Skipped %2 files:
         <translation>AVIF Export</translation>
     </message>
     <message>
+        <location filename="../src/picture_widget.cpp" line="737"/>
+        <source>Rotate</source>
+        <translation>Drehen</translation>
+    </message>
+    <message>
+        <location filename="../src/picture_widget.cpp" line="738"/>
+        <source>Rotation is disabled for HEIC/HEIF files. The image file is not modified.</source>
+        <translation>Die Drehung ist für HEIC/HEIF-Dateien deaktiviert. Die Bilddatei wird nicht verändert.</translation>
+    </message>
+    <message>
         <location filename="../src/picture_widget.cpp" line="740"/>
         <location filename="../src/picture_widget.cpp" line="796"/>
         <location filename="../src/picture_widget.cpp" line="800"/>
