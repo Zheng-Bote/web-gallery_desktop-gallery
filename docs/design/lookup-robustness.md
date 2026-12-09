@@ -14,6 +14,11 @@ touches:
   - include/UploadManager.hpp
   - CMakeLists.txt
   - tests/**
+  - i18n/gallery_de.ts
+  - i18n/gallery_en.ts
+  - README.md
+  - CHANGELOG.md
+  - data/Prioritaetenliste.md
 ---
 
 # Tech Spec — Lookup robustness: quota file location and cancellable lookup/upload (`lookup-robustness`)
