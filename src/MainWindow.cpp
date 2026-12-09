@@ -26,6 +26,8 @@
 #include "LoginDialog.hpp"
 #include "MainWindow.hpp"
 #include "MapWindow.hpp"
+#include "MetadataBackup.hpp"
+#include "RestoreBackupDialog.hpp"
 #include "ThumbnailDelegate.hpp"
 #include "picture_widget.h"
 #include "regeocode/adapter_registry.hpp"
@@ -337,6 +339,10 @@ void MainWindow::createMenu() {
       metaMenu->addAction(tr("Address lookup for selected pictures"));
   connect(geoLookupAct, &QAction::triggered, this,
           &MainWindow::startGeoNamesLookup);
+  metaMenu->addSeparator();
+  restoreBackupAct = metaMenu->addAction(tr("Restore Backup..."));
+  connect(restoreBackupAct, &QAction::triggered, this,
+          &MainWindow::showRestoreBackupDialog);
 
   // Pictures
   picMenu = menuBar()->addMenu(tr("&Pictures"));
@@ -438,6 +444,7 @@ void MainWindow::retranslateUi() {
   writeAllAct->setText(tr("Write ALL default Metadata to selected"));
   geoLookupAct->setText(
       tr("Address lookup for selected pictures (OpenStreetMap)"));
+  restoreBackupAct->setText(tr("Restore Backup..."));
 
   picMenu->setTitle(tr("&Pictures"));
   viewMenu->setTitle(tr("View Options"));
@@ -1107,6 +1114,71 @@ void MainWindow::onImageChanged(const QString &path) {
   m_galleryModel->select();
 }
 
+QString MainWindow::backupRoot() const {
+  return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+         "/backups";
+}
+
+std::optional<MetadataBackup>
+MainWindow::createBackup(MetadataBackup::Operation op) {
+  // folder-watch-and-metadata-backup AC-7: the backup is created on the GUI
+  // thread before the worker starts; a failure prevents the operation.
+  auto result = MetadataBackup::begin(op, backupRoot());
+  if (!result) {
+    QMessageBox::warning(
+        this, tr("Backup"),
+        tr("The backup could not be created:\n%1").arg(result.error()));
+    return std::nullopt;
+  }
+  return std::move(*result);
+}
+
+void MainWindow::showRestoreBackupDialog() {
+  RestoreBackupDialog dialog(backupRoot(), this);
+  if (dialog.exec() != QDialog::Accepted)
+    return;
+  const QString dir = dialog.selectedBackupDir();
+  if (!dir.isEmpty())
+    restoreBackup(dir);
+}
+
+void MainWindow::restoreBackup(const QString &backupDir) {
+  // folder-watch-and-metadata-backup AC-11: restoring runs off the GUI thread
+  // through QtConcurrent; the window stays responsive.
+  m_statusLabel->setText(tr("Restoring backup..."));
+  QtConcurrent::run(
+      [backupDir]() { return MetadataBackup::restore(backupDir); })
+      .then(this, [this](MetadataBackup::RestoreResult result) {
+        QStringList folders;
+        for (const QString &path : result.changedPaths) {
+          QPixmapCache::remove("thumb_" + path);
+          const QString folder =
+              normalizedPath(QFileInfo(path).absolutePath());
+          if (!folders.contains(folder))
+            folders.append(folder);
+        }
+        // folder-watch-and-metadata-backup AC-9: rescan the affected folders
+        // non-recursively so the database and the gallery show the restored
+        // metadata and names.
+        for (const QString &folder : folders)
+          enqueueScan(folder, false, false);
+        m_galleryModel->select();
+        m_statusLabel->setText(tr("Restore finished."));
+        if (result.skipped.isEmpty()) {
+          QMessageBox::information(this, tr("Restore Backup"),
+                                   tr("Restored %1 files.")
+                                       .arg(result.restored));
+        } else {
+          QMessageBox::warning(
+              this, tr("Restore Backup"),
+              tr("Restored %1 files.\nSkipped %2 files:\n%3")
+                  .arg(result.restored)
+                  .arg(result.skipped.size())
+                  .arg(result.skipped.join('\n')));
+        }
+      });
+}
+
 void MainWindow::selectAllImages() {
   m_galleryView->selectAll();
   QSet<int> rows;
@@ -1139,10 +1211,14 @@ void MainWindow::renameSelectedImages() {
     QMessageBox::information(this, tr("Rename"), tr("No images selected."));
     return;
   }
+  const auto backupOpt = createBackup(MetadataBackup::Operation::Rename);
+  if (!backupOpt)
+    return;
   m_statusLabel->setText(tr("Renaming %1 images...").arg(files.size()));
   QPointer<MainWindow> safeThis(this);
 
-  (void)QtConcurrent::run([safeThis, files]() {
+  (void)QtConcurrent::run([safeThis, files,
+                           backup = *backupOpt]() mutable {
     QVector<RenamedItem> renamed;
     renamed.reserve(files.size());
     int failed = 0;
@@ -1150,12 +1226,19 @@ void MainWindow::renameSelectedImages() {
     for (const QString &oldPath : files) {
       Photo p(oldPath);
       auto [success, newPath] = p.renameImageToTimestamp();
-      if (success) {
-        renamed.push_back(
-            {oldPath, newPath, QFileInfo(newPath).fileName()});
-      } else {
+      if (!success) {
         failed++;
+        continue;
       }
+      // folder-watch-and-metadata-backup AC-7: a rename without a manifest
+      // entry cannot be undone, so it is reverted and counted as failed.
+      if (newPath != oldPath && !backup.recordRename(oldPath, newPath)) {
+        if (!QFile::rename(newPath, oldPath))
+          qWarning() << "[Backup] Cannot rename back:" << newPath;
+        failed++;
+        continue;
+      }
+      renamed.push_back({oldPath, newPath, QFileInfo(newPath).fileName()});
     }
 
     QMetaObject::invokeMethod(
@@ -1225,15 +1308,27 @@ void MainWindow::writeDefaultCopyrightToSelection() {
   QList<QString> files = getSelectedFilePaths();
   if (files.isEmpty())
     return;
+  const auto backupOpt =
+      createBackup(MetadataBackup::Operation::DefaultCopyright);
+  if (!backupOpt)
+    return;
 
   m_statusLabel->setText(
       tr("Writing default Copyright to %1 images...").arg(files.size()));
   QPointer<MainWindow> safeThis(this);
 
-  (void)QtConcurrent::run([safeThis, files, cpMeta]() {
+  (void)QtConcurrent::run([safeThis, files, cpMeta,
+                           backup = *backupOpt]() mutable {
     QVector<UpdatedMetaItem> updated;
     updated.reserve(files.size());
+    int failed = 0;
     for (const QString &path : files) {
+      // folder-watch-and-metadata-backup AC-7: a file whose backup fails is
+      // skipped unchanged and counted as failed.
+      if (!backup.backupMetadata(path)) {
+        failed++;
+        continue;
+      }
       Photo p(path);
       if (p.writeAllMetadata(cpMeta)) {
         const auto summary = p.readSummary();
@@ -1244,7 +1339,7 @@ void MainWindow::writeDefaultCopyrightToSelection() {
     }
     QMetaObject::invokeMethod(
         safeThis,
-        [safeThis, updated = std::move(updated)]() {
+        [safeThis, updated = std::move(updated), failed]() {
           if (!safeThis)
             return;
           QSqlDatabase &db = DatabaseManager::instance().getDb();
@@ -1265,6 +1360,13 @@ void MainWindow::writeDefaultCopyrightToSelection() {
           safeThis->m_statusLabel->setText(
               safeThis->tr("Updated Copyright in %1 images.")
                   .arg(updated.size()));
+          if (failed > 0) {
+            QMessageBox::warning(
+                safeThis, safeThis->tr("Backup Results"),
+                safeThis->tr("Updated: %1\nSkipped (backup failed): %2")
+                    .arg(updated.size())
+                    .arg(failed));
+          }
         },
         Qt::QueuedConnection);
   });
@@ -1286,15 +1388,26 @@ void MainWindow::writeDefaultGpsToSelection() {
   QList<QString> files = getSelectedFilePaths();
   if (files.isEmpty())
     return;
+  const auto backupOpt = createBackup(MetadataBackup::Operation::DefaultGps);
+  if (!backupOpt)
+    return;
 
   m_statusLabel->setText(
       tr("Writing default GPS to %1 images...").arg(files.size()));
   QPointer<MainWindow> safeThis(this);
 
-  (void)QtConcurrent::run([safeThis, files, gpsMeta]() {
+  (void)QtConcurrent::run([safeThis, files, gpsMeta,
+                           backup = *backupOpt]() mutable {
     QVector<UpdatedMetaItem> updated;
     updated.reserve(files.size());
+    int failed = 0;
     for (const QString &path : files) {
+      // folder-watch-and-metadata-backup AC-7: a file whose backup fails is
+      // skipped unchanged and counted as failed.
+      if (!backup.backupMetadata(path)) {
+        failed++;
+        continue;
+      }
       Photo p(path);
       if (p.writeAllMetadata(gpsMeta)) {
         const auto summary = p.readSummary();
@@ -1305,7 +1418,7 @@ void MainWindow::writeDefaultGpsToSelection() {
     }
     QMetaObject::invokeMethod(
         safeThis,
-        [safeThis, updated = std::move(updated)]() {
+        [safeThis, updated = std::move(updated), failed]() {
           if (!safeThis)
             return;
           QSqlDatabase &db = DatabaseManager::instance().getDb();
@@ -1325,6 +1438,13 @@ void MainWindow::writeDefaultGpsToSelection() {
           safeThis->m_galleryModel->select();
           safeThis->m_statusLabel->setText(
               safeThis->tr("Updated GPS in %1 images.").arg(updated.size()));
+          if (failed > 0) {
+            QMessageBox::warning(
+                safeThis, safeThis->tr("Backup Results"),
+                safeThis->tr("Updated: %1\nSkipped (backup failed): %2")
+                    .arg(updated.size())
+                    .arg(failed));
+          }
         },
         Qt::QueuedConnection);
   });
@@ -1334,16 +1454,27 @@ void MainWindow::writeAllDefaultsToSelection() {
   QList<QString> files = getSelectedFilePaths();
   if (files.isEmpty())
     return;
+  const auto backupOpt = createBackup(MetadataBackup::Operation::DefaultAll);
+  if (!backupOpt)
+    return;
 
   RzMetadata::DefaultMetaStruct allMeta = defaultMeta;
   m_statusLabel->setText(
       tr("Writing default Metadata to %1 images...").arg(files.size()));
   QPointer<MainWindow> safeThis(this);
 
-  (void)QtConcurrent::run([safeThis, files, allMeta]() {
+  (void)QtConcurrent::run([safeThis, files, allMeta,
+                           backup = *backupOpt]() mutable {
     QVector<UpdatedMetaItem> updated;
     updated.reserve(files.size());
+    int failed = 0;
     for (const QString &path : files) {
+      // folder-watch-and-metadata-backup AC-7: a file whose backup fails is
+      // skipped unchanged and counted as failed.
+      if (!backup.backupMetadata(path)) {
+        failed++;
+        continue;
+      }
       Photo p(path);
       if (p.writeAllMetadata(allMeta)) {
         const auto summary = p.readSummary();
@@ -1354,7 +1485,7 @@ void MainWindow::writeAllDefaultsToSelection() {
     }
     QMetaObject::invokeMethod(
         safeThis,
-        [safeThis, updated = std::move(updated)]() {
+        [safeThis, updated = std::move(updated), failed]() {
           if (!safeThis)
             return;
           QSqlDatabase &db = DatabaseManager::instance().getDb();
@@ -1375,6 +1506,13 @@ void MainWindow::writeAllDefaultsToSelection() {
           safeThis->m_statusLabel->setText(
               safeThis->tr("Updated Metadata in %1 images.")
                   .arg(updated.size()));
+          if (failed > 0) {
+            QMessageBox::warning(
+                safeThis, safeThis->tr("Backup Results"),
+                safeThis->tr("Updated: %1\nSkipped (backup failed): %2")
+                    .arg(updated.size())
+                    .arg(failed));
+          }
         },
         Qt::QueuedConnection);
   });
@@ -1616,6 +1754,17 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
     m_geoCancel = std::make_shared<std::atomic<bool>>(false);
   const regeocode::CancelFlag cancelFlag = m_geoCancel;
 
+  // folder-watch-and-metadata-backup AC-7: the backup is created on the GUI
+  // thread after the lookup slot is claimed. A failure resets the cancel flag
+  // like every other early exit.
+  const auto backupOpt = createBackup(MetadataBackup::Operation::AddressLookup);
+  if (!backupOpt) {
+    m_geoCancel.reset();
+    m_statusLabel->setText(tr("Lookup cancelled."));
+    return;
+  }
+  MetadataBackup backup = *backupOpt;
+
   // Progress dialog with a Cancel button (AC-4); remove a stale one.
   if (m_geoProgressDlg) {
     m_geoProgressDlg->reset();
@@ -1633,11 +1782,12 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
 
   QPointer<MainWindow> safeThis(this);
   (void)QtConcurrent::run([safeThis, cancelFlag,
-                           batchFiles = std::move(batchFiles),
-                           ini_content]() {
+                           batchFiles = std::move(batchFiles), ini_content,
+                           backup]() mutable {
     bool cancelled = false;
     const int total = batchFiles.size();
     int processed = 0;
+    int backupFailed = 0;
     try {
       auto adapters = regeocode::create_adapters();
 
@@ -1727,8 +1877,13 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
                   QJsonDocument::fromJson(
                       QByteArray::fromStdString(result["result"].dump()))
                       .object();
-              if (p.writeAllMetadata(GeoMetadata::build(resObj, timezone),
-                                     GeoMetadata::managedKeys())) {
+              // folder-watch-and-metadata-backup AC-7: back up the file right
+              // before its metadata is changed. On failure it stays unchanged
+              // and is counted as failed.
+              if (!backup.backupMetadata(path)) {
+                ++backupFailed;
+              } else if (p.writeAllMetadata(GeoMetadata::build(resObj, timezone),
+                                            GeoMetadata::managedKeys())) {
                 qDebug() << "Regeocode Data written to:"
                          << QFileInfo(path).fileName();
               }
@@ -1763,15 +1918,20 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
       if (!cancelled) {
         QMetaObject::invokeMethod(
             QCoreApplication::instance(),
-            [safeThis]() {
+            [safeThis, backupFailed]() {
               if (!safeThis)
                 return;
               safeThis->m_statusLabel->setText(
                   safeThis->tr("Lookup finished."));
               if (safeThis->m_geoProgressDlg)
                 safeThis->m_geoProgressDlg->reset();
+              QString message = safeThis->tr("Address lookup completed.");
+              if (backupFailed > 0) {
+                message += "\n" + safeThis->tr("Skipped (backup failed): %1")
+                                       .arg(backupFailed);
+              }
               QMessageBox::information(safeThis, safeThis->tr("Finished"),
-                                       safeThis->tr("Address lookup completed."));
+                                       message);
               safeThis->m_galleryModel->select();
               safeThis->m_geoCancel.reset();
             },

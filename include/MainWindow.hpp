@@ -21,6 +21,7 @@
 #include "ImageIndexer.hpp"
 #include "LoginDialog.hpp"
 #include "MapWindow.hpp"
+#include "MetadataBackup.hpp"
 #include "UploadManager.hpp"
 
 #include <QEvent> // Important for changeEvent
@@ -43,6 +44,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include "rz_metadata.hpp"
 
@@ -100,6 +102,7 @@ private slots:
 
   void showDefaultMetaWidget();
   void onImageChanged(const QString &path);
+  void showRestoreBackupDialog();
 
   // --- Actions ---
   void selectAllImages();
@@ -188,6 +191,25 @@ private:
   void runDbMaintenance(std::function<bool()> job, const QString &doneMessage,
                         const QStringList &affectedPaths = {});
 
+  /**
+   * @brief Start a metadata backup for a bulk operation on the GUI thread.
+   *
+   * Shows an error message and returns nothing when the backup directory
+   * cannot be created; callers must not start the worker in that case.
+   */
+  std::optional<MetadataBackup> createBackup(MetadataBackup::Operation op);
+
+  /**
+   * @brief The backup root below the platform application data directory.
+   */
+  QString backupRoot() const;
+
+  /**
+   * @brief Restore one stored operation off the GUI thread and refresh the
+   * affected folders afterwards.
+   */
+  void restoreBackup(const QString &backupDir);
+
   QList<QString> getSelectedFilePaths();
 
   QSplitter *m_splitter;
@@ -258,6 +280,7 @@ private:
   QAction *writeGpsAct;
   QAction *writeAllAct;
   QAction *geoLookupAct;
+  QAction *restoreBackupAct;
 
   // Picture Actions
   QAction *actSelectAll;

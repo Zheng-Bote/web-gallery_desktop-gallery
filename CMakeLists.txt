@@ -157,6 +157,8 @@ set(PROJECT_SOURCES
     src/EncryptedConfig.cpp
     src/GeocodingConfigDialog.cpp
     src/GeoMetadata.cpp
+    src/MetadataBackup.cpp
+    src/RestoreBackupDialog.cpp
     # Regeocode Library Sources
     src/regeocode/re_geocode_core.cpp
     src/regeocode/http_client.cpp
@@ -185,6 +187,8 @@ set(PROJECT_SOURCES
     include/EncryptedConfig.hpp
     include/GeocodingConfigDialog.hpp
     include/GeoMetadata.hpp
+    include/MetadataBackup.hpp
+    include/RestoreBackupDialog.hpp
     # ui
     src/picture_widget.ui
     src/DefaultMetaWidget.ui
