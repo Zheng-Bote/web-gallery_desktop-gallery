@@ -16,6 +16,11 @@ touches:
   - CMakeLists.txt
   - tests/**
   - docs/adr/0003-metadata-backup-store.md
+  - i18n/gallery_de.ts
+  - i18n/gallery_en.ts
+  - CHANGELOG.md
+  - README.md
+  - data/Prioritaetenliste.md
 ---
 
 # PRD — Ordner automatisch aktualisieren und Sicherung vor Massenänderungen (`folder-watch-and-metadata-backup`)
