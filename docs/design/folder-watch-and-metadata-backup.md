@@ -1,0 +1,127 @@
+---
+feature: folder-watch-and-metadata-backup
+status: draft
+archive-after:
+touches:
+  - src/MainWindow.cpp
+  - include/MainWindow.hpp
+  - src/ImageIndexer.cpp
+  - include/ImageIndexer.hpp
+  - src/MetadataBackup.cpp
+  - include/MetadataBackup.hpp
+  - src/RestoreBackupDialog.cpp
+  - include/RestoreBackupDialog.hpp
+  - src/DatabaseManager.cpp
+  - include/DatabaseManager.hpp
+  - CMakeLists.txt
+  - tests/**
+  - docs/adr/0003-metadata-backup-store.md
+---
+
+# Tech Spec — Ordner automatisch aktualisieren und Sicherung vor Massenänderungen (`folder-watch-and-metadata-backup`)
+
+Setzt das PRD `docs/prd/folder-watch-and-metadata-backup.md` um. Die Verfassung hat Vorrang; diese Tech Spec darf sie präzisieren, nie lockern. Format und Ort der Sicherung legt ADR 0003 fest.
+
+Baut auf `lookup-robustness` (Test-Target, Abbruch-Flag im Lookup) und `navigation-persistence-and-safe-filter` (`GalleryModel`, `restoreRootFolders`) auf; umgesetzt wird nach deren Merge.
+
+## Architektur
+
+### Teil A: Überwachung (AC-1 bis AC-6)
+
+**`ImageIndexer`** erhält Optionen und meldet geänderte Pfade:
+- Konstruktor `ImageIndexer(const QString &folderPath, bool recursive = true)`. Ohne `recursive` iteriert `QDirIterator` ohne `Subdirectories`.
+- Nach einem vollständigen (nicht abgebrochenen) Durchlauf löscht der Indexer im selben Transaktionsrahmen alle Zeilen im Scan-Bereich, deren Datei nicht gesehen wurde (AC-3). Scan-Bereich: nicht rekursiv `folder_path = :dir`; rekursiv `folder_path = :dir OR substr(folder_path, 1, length(:prefix)) = :prefix` mit `:prefix = dir + "/"` (kein `LIKE`, damit `%` und `_` in Pfaden keine Platzhalter sind). Gelöscht wird per gebundenem `DELETE … WHERE path = ?` für jede nicht gesehene Zeile aus `cachedFiles`, die im Scan-Bereich liegt.
+- Neues Signal `filesChanged(QStringList paths)` vor `finished()`: alle neu eingefügten, aktualisierten und gelöschten Pfade.
+
+**Scan-Warteschlange in `MainWindow`** ersetzt das direkte Starten:
+- `struct ScanRequest { QString path; bool recursive; };` und `QList<ScanRequest> m_scanQueue`.
+- `void enqueueScan(const QString &path, bool recursive, bool front)`: ein gleicher Pfad wird nicht doppelt eingereiht (ein rekursiver Eintrag überdeckt einen nicht rekursiven desselben Pfads); `front = true` für vom Nutzer gestartete Scans.
+- `void startNextScan()`: startet den nächsten Eintrag, wenn kein Indexer läuft; wird nach `finished` und nach dem Einreihen aufgerufen. Es läuft immer höchstens ein Indexer (AC-5).
+- `openSrcFolder()`/`openSrcFolderRekursive()` reihen mit `front = true` ein und brechen keinen laufenden Scan mehr ab. `runDbMaintenance()` bricht wie bisher den laufenden Scan ab und leert zusätzlich die Warteschlange für die betroffenen Pfade (Clear Cache: ganz).
+- `restoreRootFolders()` reiht für jeden wiederhergestellten Wurzelordner einen Scan im gespeicherten Modus ein (AC-4).
+
+**Überwachung:**
+- `QFileSystemWatcher *m_folderWatcher`. Beim Aufbau des Baums (`addFolderToTree`, `addSubfoldersRecursively`) wird jeder Ordner mit `addPath` überwacht; beim Entfernen von Einträgen (`removeSelectedAlbums`, Clear Cache) werden die Ordner des Teilbaums mit `removePaths` entfernt (AC-6). Schlägt `addPaths` für Ordner fehl (z. B. inotify-Grenze), wird das einmal mit `qWarning()` protokolliert und in der Statuszeile gemeldet; die App läuft ohne Überwachung dieser Ordner weiter.
+- `directoryChanged(dir)` sammelt `dir` in `QSet<QString> m_pendingDirs` und startet einen `QTimer` (single shot, 1500 ms, bei jedem Ereignis neu gestartet). Läuft er ab, wird je gesammeltem Ordner ein nicht rekursiver Scan eingereiht (`front = false`) (AC-5).
+- Neue oder gelöschte Unterordner in einem rekursiv geöffneten Wurzelordner: Gehört `dir` zu einem rekursiven Teilbaum, werden die Kind-Einträge dieses Knotens im Baum mit dem Dateisystem abgeglichen (neue Unterordner einhängen und überwachen, verschwundene entfernen).
+- Nach `filesChanged(paths)`: `QPixmapCache::remove("thumb_" + path)` je Pfad (AC-2); `onIndexerFinished()` ruft wie bisher `m_galleryModel->select()`.
+- Eigene Schreibvorgänge (Metadaten, Umbenennen) lösen ebenfalls Ereignisse aus; der inkrementelle Scan überspringt unveränderte Dateien, daher ist das gewollt und billig.
+
+### Teil B: Sicherung und Wiederherstellung (AC-7 bis AC-11)
+
+**`MetadataBackup`** (`include/MetadataBackup.hpp`, `src/MetadataBackup.cpp`, Business-Logik, ohne Widgets):
+
+```cpp
+class MetadataBackup {
+public:
+  enum class Operation { AddressLookup, DefaultCopyright, DefaultGps, DefaultAll, Rename };
+
+  /// Creates <root>/<yyyyMMdd-HHmmss>-<operation>/ and prunes old backups
+  /// so that at most `keep` operations remain (including the new one).
+  static std::expected<MetadataBackup, QString>
+  begin(Operation op, const QString &root, int keep = 20);
+
+  /// Thread-safe. Writes NNNNNN.exv with the Exif, IPTC and XMP blocks of
+  /// `path` and appends {"file": path, "exv": "NNNNNN.exv"} to manifest.jsonl.
+  bool backupMetadata(const QString &path);
+
+  /// Thread-safe. Appends {"file": newPath, "renamedFrom": oldPath}.
+  bool recordRename(const QString &oldPath, const QString &newPath);
+
+  struct Info { QString dir; Operation op; QDateTime time; int files; };
+  static QList<Info> list(const QString &root);   // newest first
+
+  struct RestoreResult { int restored; QStringList skipped; QStringList changedPaths; };
+  /// Restores one operation. Metadata entries: image->setExifData/
+  /// setIptcData/setXmpData from the .exv, then writeMetadata(). Rename
+  /// entries: rename newPath back to renamedFrom if newPath exists and
+  /// renamedFrom does not. Entries are processed in reverse order.
+  static RestoreResult restore(const QString &backupDir);
+};
+```
+
+- `root` ist `QStandardPaths::writableLocation(AppDataLocation) + "/backups"`; `MainWindow` übergibt ihn, damit Tests ein Testverzeichnis nutzen können.
+- `MetadataBackup` ist verschiebbar und hält Zähler und Manifest-Schreibzugriff hinter einem `std::shared_ptr<State>` mit `std::mutex`, damit Worker-Lambdas eine Kopie halten können.
+- `manifest.jsonl` wird je Eintrag mit `QFile::Append` geöffnet, geschrieben und geschlossen (absturzsicher). Die erste Zeile ist ein Kopf `{"operation": "...", "time": "ISO-8601"}`.
+- Für `Info::files` zählt `list()` die Zeilen ohne Kopf.
+
+**Einbindung in die Operationen (AC-7):**
+- `writeDefaultCopyrightToSelection`, `writeDefaultGpsToSelection`, `writeAllDefaultsToSelection`, `processNextRegeocodeLookup`: `MetadataBackup::begin(...)` im GUI-Thread vor dem Start des Workers (Fehler → Meldung, Operation startet nicht). Der Worker ruft `backupMetadata(path)` unmittelbar vor `writeAllMetadata`; bei `false` wird die Datei übersprungen und als fehlgeschlagen gezählt.
+- `renameSelectedImages`: der Worker ruft nach erfolgreichem `renameImageToTimestamp()` `recordRename(old, new)`. Schlägt `recordRename` fehl, wird die Datei sofort zurückbenannt und als fehlgeschlagen gezählt.
+
+**Wiederherstellen (AC-9, AC-11):**
+- Neuer Dialog `RestoreBackupDialog` (`include/RestoreBackupDialog.hpp`, `src/RestoreBackupDialog.cpp`, Presentation): Tabelle aus `MetadataBackup::list()` (Zeitpunkt, Operation mit `tr()`-Bezeichnung, Dateien), Knöpfe „Wiederherstellen“ und „Schließen“. Menüeintrag „Sicherung wiederherstellen…“ im Metadaten-Menü.
+- „Wiederherstellen“ fragt nach Bestätigung und ruft `MetadataBackup::restore()` per `QtConcurrent::run`; danach in `MainWindow`: `DatabaseManager::deleteFolders` ist nicht nötig, stattdessen werden die Ordner der `changedPaths` als Scans eingereiht (nicht rekursiv), die Vorschaubilder dieser Pfade aus `QPixmapCache` entfernt und eine Meldung mit `restored` und `skipped` angezeigt.
+- Eine wiederhergestellte Sicherung bleibt erhalten (erneutes Wiederherstellen ist harmlos).
+
+## Datenmodell
+
+- Kein Schemawechsel in SQLite; neu sind nur `DELETE`-Anweisungen im Indexer.
+- Dateisystem: `<AppDataLocation>/backups/<yyyyMMdd-HHmmss>-<operation>/manifest.jsonl` und `NNNNNN.exv` (ADR 0003). `<operation>` ist `address-lookup`, `default-copyright`, `default-gps`, `default-all` oder `rename`. Zwei Operationen in derselben Sekunde erhalten das Suffix `-2`, `-3`, ….
+
+## Umsetzung der Akzeptanzkriterien
+
+| AC | Umsetzung | Test |
+|---|---|---|
+| AC-1 | Watcher, Debounce, Scan-Warteschlange | manuell, `tests/manual/folder-watch-and-metadata-backup.md` |
+| AC-2 | `filesChanged`, `QPixmapCache::remove` | manuell |
+| AC-3 | Löschen nicht gesehener Zeilen im `ImageIndexer` | `tests/test_image_indexer.cpp`: `removesMissing_ac3`, `prefixWithPercent_ac3` |
+| AC-4 | `restoreRootFolders` reiht Scans ein | manuell |
+| AC-5 | `enqueueScan`/`startNextScan`, Debounce | `tests/test_scan_queue.cpp` nur falls die Warteschlange als eigene Klasse entsteht, sonst manuell |
+| AC-6 | `removePaths`, Warteschlange leeren | manuell |
+| AC-7 | `backupMetadata`/`recordRename` vor der Änderung | `tests/test_metadata_backup.cpp`: `backupFailureSkipsFile_ac7` |
+| AC-8 | `.exv`-Sicherung, `restore` | `tests/test_metadata_backup.cpp`: `roundTrip_ac8` (JPEG mit Exif, IPTC, XMP aus `QImage` + Exiv2 erzeugt; ändern; wiederherstellen; Schlüssel/Werte vergleichen) |
+| AC-9 | `restore` (Rename rückwärts), `RestoreBackupDialog` | `tests/test_metadata_backup.cpp`: `restoreRename_ac9`, `restoreSkipsMissing_ac9`; Dialog manuell |
+| AC-10 | Aufräumen in `begin` | `tests/test_metadata_backup.cpp`: `keepsNewest20_ac10` |
+| AC-11 | Worker/`QtConcurrent` | Review + manuell |
+
+## Sicherheit
+
+- Sicherungen enthalten Metadaten der Bilder, darunter GPS-Koordinaten. Sie liegen im Benutzerprofil (`AppDataLocation`), nicht neben den Bildern; Verzeichnisse werden mit den Standardrechten des Benutzers angelegt.
+- Pfade aus `manifest.jsonl` werden beim Wiederherstellen nur als Ziele innerhalb der Einträge verwendet; Umbenennen überschreibt nie eine vorhandene Datei.
+- Alle neuen SQL-Anweisungen sind gebunden.
+
+## Offene Punkte
+
+- ADR 0003 muss angenommen sein, bevor dieser Branch gemergt wird.
+- `src/MetadataBackup.*` und `src/RestoreBackupDialog.*` stehen in keinem Layer-Glob von `sdd.config.yaml`; eine Erweiterung der Globs braucht eine eigene Konfigurationsänderung (Entscheidung des Menschen).
