@@ -22,6 +22,7 @@
     - [🚀 Performance & Core](#-performance--core)
     - [🌍 Geo-Intelligence](#-geo-intelligence)
     - [📝 Metadata Management](#-metadata-management)
+    - [🖼️ Image Formats](#-image-formats)
     - [☁️ Export & Cloud](#-export--cloud)
     - [🌐 Internationalization](#-internationalization)
   - [see also](#see-also)
