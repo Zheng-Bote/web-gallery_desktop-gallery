@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-09
 supersedes: []
 references: [docs/prd/image-formats-heic.md, docs/design/image-formats-heic.md, docs/adr/0003-metadata-backup-store.md, data/Prioritaetenliste.md]

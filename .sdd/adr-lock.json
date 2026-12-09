@@ -4,6 +4,7 @@
     "docs/adr/0001-sdd-governance.md": "b220567668eb477193cd2bff40c44a156497c001d78936769b31bd562b7430be",
     "docs/adr/0002-sdd-config-layers-excludes.md": "2c5f1194678bb5a6e9163e071d8a8fe702d76c27a4da690220cfd9bfad9e3228",
     "docs/adr/0003-metadata-backup-store.md": "708ac7b4d5b6d2c7fafbd3bc23a8190b469e7af7770996a967c3e14d2748d27d",
+    "docs/adr/0004-heic-heif-support.md": "5378e18efbd11922addbe32df455f90961f4fa986c3115390fb814277a84efc6",
     "docs/adr/0005-layer-globs-for-new-modules.md": "c42283ff92f84375516d4cde98e3041cae68b2a5f9579847f5de54d7443658f8"
   }
 }
