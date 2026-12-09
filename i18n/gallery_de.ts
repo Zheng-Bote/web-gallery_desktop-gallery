@@ -707,6 +707,10 @@ Keine Konfiguration erforderlich.</translation>
         <translation>Upload erfolgreich abgeschlossen.</translation>
     </message>
     <message>
+        <source>Upload cancelled.</source>
+        <translation>Upload abgebrochen.</translation>
+    </message>
+    <message>
         <location filename="../src/MainWindow.cpp" line="1058"/>
         <source>Map View</source>
         <translation>Kartenansicht</translation>
@@ -748,6 +752,14 @@ Dateien auf der Festplatte werden nicht gelöscht.</numerusform>
     <message>
         <source>Lookup cancelled.</source>
         <translation>Suche abgebrochen.</translation>
+    </message>
+    <message>
+        <source>A lookup is already running.</source>
+        <translation>Es läuft bereits eine Suche.</translation>
+    </message>
+    <message>
+        <source>Lookup cancelled (%1 of %2 images processed).</source>
+        <translation>Suche abgebrochen (%1 von %2 Bildern verarbeitet).</translation>
     </message>
     <message>
         <source>Decrypting geocoding configuration...</source>
