@@ -30,12 +30,12 @@
   - **Betroffene Dateien:** `include/MainWindow.hpp`, `src/MainWindow.cpp`
   - **Maßnahme:** Fortschrittsdialog mit „Abbrechen“ und atomarem Abbruch-Flag (analog `ImageIndexer::cancel()`); laufenden Lookup beim Beenden der App abbrechen. Dabei auch die offene Abbruch-Logik beim Upload umsetzen (`// Todo: Cancel logic`).
 
-- [ ] **1.3 Navigation über Neustarts erhalten**
+- [x] **1.3 Navigation über Neustarts erhalten**
   - **Problem:** Die SQLite-Datenbank bleibt erhalten, der Ordnerbaum nicht – nach dem Start ist die Navigation leer, obwohl die Einträge indiziert sind.
   - **Betroffene Dateien:** `include/MainWindow.hpp`, `src/MainWindow.cpp`
   - **Maßnahme:** Geöffnete Wurzelordner (inkl. „rekursiv“) in `QSettings` speichern und beim Start wiederherstellen; „Album entfernen“ und „Clear Database Cache“ aktualisieren die gespeicherte Liste.
 
-- [ ] **1.4 Galerie-Filter ohne String-Konkatenation (Rest von SEC-04)**
+- [x] **1.4 Galerie-Filter ohne String-Konkatenation (Rest von SEC-04)**
   - **Problem:** `MainWindow::onFolderClicked()` baut den SQL-Filter per String (mit Escaping von `'`); die Root-Spec fordert prepared statements für alle SQLite-Zugriffe.
   - **Betroffene Dateien:** `src/MainWindow.cpp`, ggf. `desktop-gallery.sdd`
   - **Maßnahme:** Auf ein Modell mit gebundenen Parametern umstellen (z. B. `QSqlQueryModel` mit `prepare()`/`bindValue()`) oder die Ausnahme für `QSqlTableModel::setFilter()` bewusst in der Spec festhalten.
@@ -66,7 +66,7 @@
 
 - [x] **3.3 Lokale Sprache für alle Länder** (`specs/features/geonames-country-info`)
   - **Umgesetzt:** Sprache des lokalen Lookups und `Xmp.photoshop.Continent` kommen aus der mitgelieferten GeoNames-Datei `countryInfo.txt`.
-  - **Offen:** Abgleich im `reverse-geocoder` (Rust), damit beide Tools wieder gleiche Metadaten schreiben.
+  - **Abgleich `reverse-geocoder` (Rust):** erledigt mit reverse-geocoder PR #2 (2026-12-09); beide Tools schreiben wieder dieselben Werte für Kontinent und lokale Sprache.
 
 - [ ] **3.4 Eingelesene Bildformate: JPG/JPEG, PNG, TIFF, BMP, HEIC/HEIF**
   - **Ziel:** Die Galerie liest genau diese Formate ein: `*.jpg`, `*.jpeg`, `*.png`, `*.tif`, `*.tiff`, `*.bmp`, `*.heic`, `*.heif`, unabhängig von Groß-/Kleinschreibung.
@@ -95,6 +95,11 @@
 - [ ] **4.2 Sicherung vor Massenänderungen**
   - **Maßnahme:** Vor Adress-Lookup, Default-Metadaten und Umbenennen die bisherigen Metadaten als XMP-Sidecar sichern; Wiederherstellen ermöglichen.
 
+- [ ] **4.3 Entfernte Unterordner bleiben entfernt**
+  - **Problem:** Wird ein Unterordner eines rekursiv geöffneten Wurzelordners per „Album entfernen“ entfernt, erscheint er nach einem Neustart wieder im Baum (Paket 2). Mit 4.1 (Scan beim Start, Überwachung) wäre er sogar samt Bildern wieder da.
+  - **Maßnahme:** Entfernte Unterordner als Ausschlüsse in `QSettings` speichern; Baumaufbau, Überwachung und Scans überspringen sie. Öffnet der Nutzer einen Ordner erneut, entfallen die Ausschlüsse in diesem Ordner.
+  - **Einordnung:** Gehört zu Paket 6, weil erst 4.1 das Problem spürbar macht.
+
 ---
 
 ## Empfohlene Reihenfolge der Features
@@ -107,7 +112,7 @@ Jedes Paket startet mit `sdd new --feature <slug>` (PRD, Tech Spec, Plan); der S
 | **Paket 2** | 1.3, 1.4 | `navigation-persistence-and-safe-filter` |
 | **Paket 3** | 2.1, 2.2 | `tests-and-ci` |
 | **Paket 4** | 3.1 | `gpx-geotagging` |
-| **Paket 5** | 3.2, 3.3 | `location-filter-and-local-language` |
-| **Paket 6** | 4.1, 4.2 | `folder-watch-and-metadata-backup` |
+| **Paket 5** | 3.2 (3.3 erledigt) | `location-filter-and-local-language` |
+| **Paket 6** | 4.1, 4.2, 4.3 | `folder-watch-and-metadata-backup` |
 | **Paket 7** | 3.4 | `image-formats-heic` |
 | **Paket 8** | 3.5 | `rust-tools-integration` (erst nach Klärung der Details) |
