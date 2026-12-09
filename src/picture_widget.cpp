@@ -200,12 +200,7 @@ void PictureWidget::resizePicture() {
 }
 
 bool PictureWidget::checkValidMetaImg() {
-  Photo photo(pathToImage);
-  const QString photoExtension = photo.getSuffix().toLower();
-
-  // Hinweis: Wir nutzen hier die statische Liste aus Photo
-  return Photo::metaSupportedTypes.contains(photoExtension,
-                                            Qt::CaseInsensitive);
+  return ImageFormats::hasMetadataRead(pathToImage);
 }
 
 void PictureWidget::disableMetaTabs(int tab) {
@@ -281,24 +276,21 @@ void PictureWidget::loadMetadataAsync() {
     QVector<QPair<QString, QString>> xmpEntries;
 
     try {
-      auto image =
-          Exiv2::ImageFactory::open(targetPath.toUtf8().toStdString());
-      if (image) {
-        image->readMetadata();
-
-        const Exiv2::ExifData &exifData = image->exifData();
+      auto handle = MetadataHandle::open(targetPath);
+      if (handle) {
+        const Exiv2::ExifData &exifData = handle->exifData();
         for (auto md = exifData.begin(); md != exifData.end(); ++md) {
           exifEntries.append({QString::fromStdString(md->key()),
                               QString::fromStdString(md->value().toString())});
         }
 
-        const Exiv2::IptcData &iptcData = image->iptcData();
+        const Exiv2::IptcData &iptcData = handle->iptcData();
         for (auto md = iptcData.begin(); md != iptcData.end(); ++md) {
           iptcEntries.append({QString::fromStdString(md->key()),
                               QString::fromStdString(md->value().toString())});
         }
 
-        const Exiv2::XmpData &xmpData = image->xmpData();
+        const Exiv2::XmpData &xmpData = handle->xmpData();
         for (auto md = xmpData.begin(); md != xmpData.end(); ++md) {
           xmpEntries.append({QString::fromStdString(md->key()),
                              QString::fromStdString(md->value().toString())});
@@ -338,10 +330,8 @@ const void PictureWidget::readSrcExif() {
   const QString targetPath = pathToImage;
   QVector<QPair<QString, QString>> exifEntries;
   try {
-    auto exif_image =
-        Exiv2::ImageFactory::open(targetPath.toUtf8().toStdString());
-    exif_image->readMetadata();
-    const Exiv2::ExifData &exifData = exif_image->exifData();
+    auto handle = MetadataHandle::open(targetPath);
+    const Exiv2::ExifData &exifData = handle->exifData();
     for (auto md = exifData.begin(); md != exifData.end(); ++md) {
       exifEntries.append({QString::fromStdString(md->key()),
                           QString::fromStdString(md->value().toString())});
@@ -372,10 +362,8 @@ const void PictureWidget::readSrcIptc() {
   const QString targetPath = pathToImage;
   QVector<QPair<QString, QString>> iptcEntries;
   try {
-    auto iptc_image =
-        Exiv2::ImageFactory::open(targetPath.toUtf8().toStdString());
-    iptc_image->readMetadata();
-    const Exiv2::IptcData &iptcData = iptc_image->iptcData();
+    auto handle = MetadataHandle::open(targetPath);
+    const Exiv2::IptcData &iptcData = handle->iptcData();
     for (auto md = iptcData.begin(); md != iptcData.end(); ++md) {
       iptcEntries.append({QString::fromStdString(md->key()),
                           QString::fromStdString(md->value().toString())});
@@ -402,10 +390,8 @@ const void PictureWidget::readSrcXmp() {
   const QString targetPath = pathToImage;
   QVector<QPair<QString, QString>> xmpEntries;
   try {
-    auto xmp_image =
-        Exiv2::ImageFactory::open(targetPath.toUtf8().toStdString());
-    xmp_image->readMetadata();
-    const Exiv2::XmpData &xmpData = xmp_image->xmpData();
+    auto handle = MetadataHandle::open(targetPath);
+    const Exiv2::XmpData &xmpData = handle->xmpData();
     for (auto md = xmpData.begin(); md != xmpData.end(); ++md) {
       xmpEntries.append({QString::fromStdString(md->key()),
                          QString::fromStdString(md->value().toString())});
@@ -856,12 +842,11 @@ void PictureWidget::on_saveBtn_clicked() {
 
   try {
     // 2. Open
-    auto image = Exiv2::ImageFactory::open(pathToImage.toStdString());
-    image->readMetadata();
+    auto handle = MetadataHandle::open(pathToImage);
 
-    Exiv2::ExifData &exifData = image->exifData();
-    Exiv2::IptcData &iptcData = image->iptcData();
-    Exiv2::XmpData &xmpData = image->xmpData();
+    Exiv2::ExifData &exifData = handle->exifData();
+    Exiv2::IptcData &iptcData = handle->iptcData();
+    Exiv2::XmpData &xmpData = handle->xmpData();
 
     // Helper
     auto saveTableToData = [](QTableWidget *table, auto &metaContainer) {
@@ -892,7 +877,7 @@ void PictureWidget::on_saveBtn_clicked() {
     saveTableToData(ui->xmpTableWidget, xmpData);
 
     // 4. Write
-    image->writeMetadata();
+    handle->save();
 
     dataModified_bool = false;
     QApplication::restoreOverrideCursor();

@@ -17,6 +17,7 @@
  */
 #include "ImageIndexer.hpp"
 #include "DatabaseManager.hpp"
+#include "ImageFormats.hpp"
 #include "rz_photo.hpp" // IMPORTANT: Was missing!
 
 #include <QDateTime>
@@ -100,17 +101,10 @@ void ImageIndexer::run() {
                   "exif_make, exif_model, copyright, gps_decimal, file_mtime) "
                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
 
-    // Filter: Case-Insensitive is not possible in the Iterator constructor here
-    // under Linux, so we filter "all files" manually in the loop
-    // (see below) or use standard extensions. Since rz_photo.cpp now has a
-    // robust filter method, we use a broad filter here or rely on the fact that
-    // we don't index 'wrong' files later. For performance in the Indexer we use
-    // standard filters for now:
-    QStringList filters;
-    filters << "*.jpg" << "*.jpeg" << "*.png" << "*.webp" << "*.tiff"
-            << "*.bmp";
-    filters << "*.JPG" << "*.JPEG" << "*.PNG" << "*.WEBP" << "*.TIFF"
-            << "*.BMP";
+    // image-formats-heic AC-1, AC-2: the shared format definition replaces the
+    // duplicated upper-case list; without QDir::CaseSensitive the name filters
+    // match any spelling, and WebP is no longer seen by the indexer.
+    const QStringList filters = ImageFormats::nameFilters();
 
     // folder-watch-and-metadata-backup AC-12: the iterator still enters
     // excluded folders, but their files are skipped below, so they are neither
@@ -141,7 +135,17 @@ void ImageIndexer::run() {
       QString absPath = QDir::cleanPath(fi.absoluteFilePath());
       QString folderPath = QDir::cleanPath(fi.absolutePath());
       const qint64 fileSize = fi.size();
-      const qint64 fileMtime = fi.lastModified().toSecsSinceEpoch();
+      qint64 fileMtime = fi.lastModified().toSecsSinceEpoch();
+
+      // image-formats-heic AC-6: for sidecar formats a change of the sidecar
+      // counts as a change of the image.
+      if (ImageFormats::metadataWrite(absPath) ==
+          ImageFormats::MetadataWrite::Sidecar) {
+        const QFileInfo sidecar(ImageFormats::sidecarPath(absPath));
+        if (sidecar.exists())
+          fileMtime =
+              qMax(fileMtime, sidecar.lastModified().toSecsSinceEpoch());
+      }
 
       // folder-watch-and-metadata-backup AC-12: files below an excluded
       // folder are skipped.

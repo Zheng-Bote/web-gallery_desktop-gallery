@@ -129,8 +129,6 @@ private:
   void updateSyncTarget(QTableWidget *targetTable, const QString &targetKey,
                         const QString &newValue);
 
-  const QList<QString> validMetaImageTypes = {"jpg", "jpeg", "png", "webp",
-                                              "tiff"};
   bool checkValidMetaImg();
   void disableMetaTabs(int tab);
   void loadMetadataAsync();

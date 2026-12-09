@@ -24,8 +24,10 @@
 #include <QString>
 #include <QStringList>
 #include <exiv2/exiv2.hpp>
+#include <memory>
 #include <tuple>
 
+#include "ImageFormats.hpp"
 #include "rz_metadata.hpp"
 
 struct ImageConvertStruct {
@@ -39,6 +41,47 @@ struct ImageConvertStruct {
 };
 
 /**
+ * @class MetadataHandle
+ * @brief Metadata access for one image, with XMP sidecar overlay and write.
+ *
+ * Opens the image read-only. For sidecar formats an existing
+ * <image>.<extension>.xmp is merged over the embedded metadata on open; save()
+ * writes the metadata to that sidecar and never touches the image file.
+ */
+class MetadataHandle {
+public:
+  /**
+   * @brief Open the image (read) and, for sidecar formats, the sidecar if it
+   * exists; overlays its XMP onto the image's XMP and, via
+   * Exiv2::copyXmpToExif / copyXmpToIptc, onto Exif and IPTC.
+   */
+  static std::unique_ptr<MetadataHandle> open(const QString &path);
+
+  ~MetadataHandle();
+  MetadataHandle(const MetadataHandle &) = delete;
+  MetadataHandle &operator=(const MetadataHandle &) = delete;
+
+  Exiv2::ExifData &exifData();
+  Exiv2::IptcData &iptcData();
+  Exiv2::XmpData &xmpData();
+
+  /**
+   * @brief InFile: image->writeMetadata(). Sidecar: copy Exif and IPTC into the
+   * XMP set and write it atomically to the sidecar; the image file is never
+   * opened for writing. None: throws.
+   */
+  void save();
+
+private:
+  MetadataHandle(const QString &path, ImageFormats::MetadataWrite mode,
+                 std::unique_ptr<Exiv2::Image> image);
+
+  QString m_path;
+  ImageFormats::MetadataWrite m_mode;
+  std::unique_ptr<Exiv2::Image> m_image;
+};
+
+/**
  * @class Photo
  * @brief Main class for image manipulation and metadata handling.
  *
@@ -47,13 +90,6 @@ struct ImageConvertStruct {
  */
 class Photo {
 public:
-  // --- CENTRAL DEFINITIONS ---
-  inline static const QStringList allSupportedTypes = {
-      "jpg", "jpeg", "png", "webp", "tiff", "tif", "bmp"};
-
-  inline static const QStringList metaSupportedTypes = {"jpg",  "jpeg", "png",
-                                                        "webp", "tiff", "tif"};
-
   Photo();
   explicit Photo(const QString &imageInput);
   ~Photo();

@@ -146,6 +146,7 @@ set(PROJECT_SOURCES
     src/MainWindow.cpp
     src/DatabaseManager.cpp
     src/GalleryModel.cpp
+    src/ImageFormats.cpp
     src/ImageIndexer.cpp
     src/ThumbnailDelegate.cpp
     src/rz_photo.cpp
@@ -173,6 +174,7 @@ set(PROJECT_SOURCES
     include/MainWindow.hpp
     include/DatabaseManager.hpp
     include/GalleryModel.hpp
+    include/ImageFormats.hpp
     include/ImageIndexer.hpp
     include/ThumbnailDelegate.hpp
     include/rz_photo.hpp
