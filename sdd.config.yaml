@@ -36,7 +36,7 @@ thresholds:
   #   - internal/storage/**
   layers:
     # Presentation (Qt Widgets, dialogs, .ui forms)
-    - "{src,include}/{MainWindow,MapWindow,picture_widget,DefaultMetaWidget,GeocodingConfigDialog,ThumbnailDelegate,LoginDialog}.*"
+    - "{src,include}/{MainWindow,MapWindow,picture_widget,DefaultMetaWidget,GeocodingConfigDialog,ThumbnailDelegate,LoginDialog,GalleryModel}.*"
     # Business logic (indexer, Exiv2 wrapper, geocoding, upload, config crypto)
     - "{src,include}/{regeocode/**,ImageIndexer.*,rz_photo.*,UploadManager.*,GeoMetadata.*,EncryptedConfig.*}"
     # Persistence (SQLite)
