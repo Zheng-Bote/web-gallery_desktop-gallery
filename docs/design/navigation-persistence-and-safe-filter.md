@@ -98,4 +98,4 @@ Schließt den Rest von SEC-04: kein SQL mehr aus String-Verkettung mit Pfaden. D
 
 ## Offene Punkte
 
-- Ein entfernter Unterordner eines rekursiven Wurzelordners erscheint nach einem Neustart wieder im Baum (ohne Bilder, bis er neu gescannt wird). Ausschlüsse zu speichern ist nicht Teil dieses Pakets; bei Bedarf als eigener Punkt in die Prioritätenliste.
+- Ein entfernter Unterordner eines rekursiven Wurzelordners erscheint nach einem Neustart wieder im Baum (ohne Bilder, bis er neu gescannt wird). Ausschlüsse zu speichern ist nicht Teil dieses Pakets; dafür gibt es Punkt 4.3 der Prioritätenliste (Paket 6).

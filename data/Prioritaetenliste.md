@@ -95,6 +95,11 @@
 - [ ] **4.2 Sicherung vor Massenänderungen**
   - **Maßnahme:** Vor Adress-Lookup, Default-Metadaten und Umbenennen die bisherigen Metadaten als XMP-Sidecar sichern; Wiederherstellen ermöglichen.
 
+- [ ] **4.3 Entfernte Unterordner bleiben entfernt**
+  - **Problem:** Wird ein Unterordner eines rekursiv geöffneten Wurzelordners per „Album entfernen“ entfernt, erscheint er nach einem Neustart wieder im Baum (Paket 2). Mit 4.1 (Scan beim Start, Überwachung) wäre er sogar samt Bildern wieder da.
+  - **Maßnahme:** Entfernte Unterordner als Ausschlüsse in `QSettings` speichern; Baumaufbau, Überwachung und Scans überspringen sie. Öffnet der Nutzer einen Ordner erneut, entfallen die Ausschlüsse in diesem Ordner.
+  - **Einordnung:** Gehört zu Paket 6, weil erst 4.1 das Problem spürbar macht.
+
 ---
 
 ## Empfohlene Reihenfolge der Features
@@ -108,6 +113,6 @@ Jedes Paket startet mit `sdd new --feature <slug>` (PRD, Tech Spec, Plan); der S
 | **Paket 3** | 2.1, 2.2 | `tests-and-ci` |
 | **Paket 4** | 3.1 | `gpx-geotagging` |
 | **Paket 5** | 3.2, 3.3 | `location-filter-and-local-language` |
-| **Paket 6** | 4.1, 4.2 | `folder-watch-and-metadata-backup` |
+| **Paket 6** | 4.1, 4.2, 4.3 | `folder-watch-and-metadata-backup` |
 | **Paket 7** | 3.4 | `image-formats-heic` |
 | **Paket 8** | 3.5 | `rust-tools-integration` (erst nach Klärung der Details) |
