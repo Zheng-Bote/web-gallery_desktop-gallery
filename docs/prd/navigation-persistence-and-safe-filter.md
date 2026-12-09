@@ -11,6 +11,10 @@ touches:
   - include/DatabaseManager.hpp
   - CMakeLists.txt
   - tests/**
+  - CHANGELOG.md
+  - README.md
+  - data/Prioritaetenliste.md
+  - specs/features/geonames-country-info/geonames-country-info.sdd
 ---
 
 # PRD — Navigation über Neustarts und Galerie-Filter mit gebundenen Parametern (`navigation-persistence-and-safe-filter`)
