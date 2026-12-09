@@ -38,3 +38,19 @@ target_link_libraries(
           Exiv2::exiv2lib
           Magick++::Magick++)
 add_test(NAME test_upload_cancel COMMAND test_upload_cancel)
+
+# --- navigation-persistence-and-safe-filter AC-5, AC-6, AC-7: bound gallery
+# filter and bound summary update. The test runs DatabaseManager against a test
+# database (QStandardPaths test mode); MainWindow is not built in tests. ---
+add_executable(
+  test_gallery_model
+  test_gallery_model.cpp
+  ${CMAKE_SOURCE_DIR}/include/GalleryModel.hpp
+  ${CMAKE_SOURCE_DIR}/src/GalleryModel.cpp
+  ${CMAKE_SOURCE_DIR}/src/DatabaseManager.cpp)
+target_link_libraries(
+  test_gallery_model
+  PRIVATE Qt6::Test
+          Qt6::Core
+          Qt6::Sql)
+add_test(NAME test_gallery_model COMMAND test_gallery_model)

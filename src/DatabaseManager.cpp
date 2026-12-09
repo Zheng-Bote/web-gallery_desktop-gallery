@@ -167,6 +167,26 @@ bool DatabaseManager::clearDatabase() {
   });
 }
 
+bool DatabaseManager::updateSummary(const QString &path,
+                                    const QString &copyright,
+                                    const QString &gpsDecimal) {
+  QSqlQuery query(m_db);
+  if (!query.prepare("UPDATE images SET copyright = :cp, gps_decimal = :gps "
+                     "WHERE path = :path")) {
+    qWarning() << "[DB] updateSummary prepare failed:"
+               << query.lastError().text();
+    return false;
+  }
+  query.bindValue(":cp", copyright);
+  query.bindValue(":gps", gpsDecimal);
+  query.bindValue(":path", path);
+  if (!query.exec()) {
+    qWarning() << "[DB] updateSummary failed:" << query.lastError().text();
+    return false;
+  }
+  return true;
+}
+
 bool DatabaseManager::deleteFolders(const QStringList &folderPaths) {
   return runMaintenance([&folderPaths](QSqlDatabase &db) {
     if (!db.transaction()) {

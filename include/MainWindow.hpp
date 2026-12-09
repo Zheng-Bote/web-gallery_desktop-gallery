@@ -17,6 +17,7 @@
  */
 #pragma once
 
+#include "GalleryModel.hpp"
 #include "ImageIndexer.hpp"
 #include "LoginDialog.hpp"
 #include "MapWindow.hpp"
@@ -33,7 +34,6 @@
 #include <QQueue>
 #include <QSettings>
 #include <QSplitter>
-#include <QSqlTableModel>
 #include <QStandardItemModel>
 #include <QTranslator>
 #include <QTreeView>
@@ -136,7 +136,18 @@ private:
    */
   void retranslateUi();
 
-  void addFolderToTree(const QString &path, bool recursive);
+  struct RootFolder {
+    QString path;
+    bool recursive{false};
+  };
+
+  QList<RootFolder> loadRootFolders() const;
+  void saveRootFolders(const QList<RootFolder> &roots);
+  void rememberRootFolder(const QString &path, bool recursive);
+  void forgetRootFolders(const QStringList &paths);
+  void restoreRootFolders();
+
+  void addFolderToTree(const QString &path, bool recursive, bool select = true);
   void addSubfoldersRecursively(const QString &path, QStandardItem *parentItem);
 
   /**
@@ -157,7 +168,7 @@ private:
   QStandardItemModel *m_folderModel;
 
   QListView *m_galleryView;
-  QSqlTableModel *m_galleryModel;
+  GalleryModel *m_galleryModel;
 
   QLabel *m_statusLabel;
 

@@ -124,6 +124,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   setupDatabase();
   setupUi();
   createMenu();
+  restoreRootFolders();
 
   // --- LOAD LANGUAGE ---
   QString sysLang = QLocale::system().name().left(2).toLower();
@@ -187,11 +188,8 @@ void MainWindow::setupUi() {
   m_galleryView->setGridSize(QSize(280, 280));
   m_galleryView->setSelectionMode(QAbstractItemView::ExtendedSelection);
 
-  m_galleryModel =
-      new QSqlTableModel(this, DatabaseManager::instance().getDb());
-  m_galleryModel->setTable("images");
-  m_galleryModel->setFilter("1 = 0");
-  m_galleryModel->select();
+  m_galleryModel = new GalleryModel(this);
+  m_galleryModel->clearFolder();
 
   m_galleryView->setModel(m_galleryModel);
   m_galleryView->setModelColumn(2);
@@ -278,8 +276,8 @@ void MainWindow::createMenu() {
             QMessageBox::Yes | QMessageBox::No,
             QMessageBox::No) == QMessageBox::Yes) {
       m_folderModel->removeRows(0, m_folderModel->rowCount());
-      m_galleryModel->setFilter("1 = 0");
-      m_galleryModel->select();
+      m_galleryModel->clearFolder();
+      saveRootFolders({});
       QPixmapCache::clear();
       runDbMaintenance([]() { return DatabaseManager::instance().clearDatabase(); },
                        tr("Database cache cleared."));
@@ -497,6 +495,7 @@ void MainWindow::openSrcFolder() {
   if (dir.isEmpty())
     return;
   addFolderToTree(dir, false);
+  rememberRootFolder(dir, false);
   m_statusLabel->setText(tr("Scanning: ") + dir);
   if (m_activeIndexer) {
     m_activeIndexer->cancel();
@@ -515,6 +514,7 @@ void MainWindow::openSrcFolderRekursive() {
   if (dir.isEmpty())
     return;
   addFolderToTree(dir, true);
+  rememberRootFolder(dir, true);
   m_statusLabel->setText(tr("Scanning recursively: ") + dir);
   if (m_activeIndexer) {
     m_activeIndexer->cancel();
@@ -527,20 +527,102 @@ void MainWindow::openSrcFolderRekursive() {
   QThreadPool::globalInstance()->start(indexer);
 }
 
-void MainWindow::addFolderToTree(const QString &path, bool recursive) {
+QList<MainWindow::RootFolder> MainWindow::loadRootFolders() const {
+  QList<RootFolder> roots;
+  const int size = m_settings->beginReadArray("Navigation/roots");
+  for (int i = 0; i < size; ++i) {
+    m_settings->setArrayIndex(i);
+    RootFolder root;
+    root.path = m_settings->value("path").toString();
+    root.recursive = m_settings->value("recursive", false).toBool();
+    if (!root.path.isEmpty())
+      roots.append(root);
+  }
+  m_settings->endArray();
+  return roots;
+}
+
+void MainWindow::saveRootFolders(const QList<RootFolder> &roots) {
+  m_settings->beginWriteArray("Navigation/roots", roots.size());
+  for (int i = 0; i < roots.size(); ++i) {
+    m_settings->setArrayIndex(i);
+    m_settings->setValue("path", roots.at(i).path);
+    m_settings->setValue("recursive", roots.at(i).recursive);
+  }
+  m_settings->endArray();
+}
+
+void MainWindow::rememberRootFolder(const QString &path, bool recursive) {
+  const QString cleanPath = QDir::cleanPath(path);
+  QList<RootFolder> roots = loadRootFolders();
+  for (RootFolder &root : roots) {
+    if (root.path == cleanPath) {
+      // navigation-persistence-and-safe-filter AC-2: update the mode but keep
+      // the position of an existing entry.
+      root.recursive = recursive;
+      saveRootFolders(roots);
+      return;
+    }
+  }
+  roots.append({cleanPath, recursive});
+  saveRootFolders(roots);
+}
+
+void MainWindow::forgetRootFolders(const QStringList &paths) {
+  if (paths.isEmpty())
+    return;
+  QList<RootFolder> roots = loadRootFolders();
+  QList<RootFolder> kept;
+  for (const RootFolder &root : roots) {
+    if (!paths.contains(root.path))
+      kept.append(root);
+  }
+  saveRootFolders(kept);
+}
+
+void MainWindow::restoreRootFolders() {
+  const QList<RootFolder> roots = loadRootFolders();
+  for (const RootFolder &root : roots) {
+    // navigation-persistence-and-safe-filter AC-3: a saved folder that does
+    // not exist is hidden but stays in the saved list.
+    if (!QDir(root.path).exists())
+      continue;
+    addFolderToTree(root.path, root.recursive, false);
+  }
+}
+
+void MainWindow::addFolderToTree(const QString &path, bool recursive,
+                                 bool select) {
   QDir dir(path);
   if (!dir.exists())
     return;
+  const QString cleanPath = QDir::cleanPath(dir.absolutePath());
+
+  // navigation-persistence-and-safe-filter AC-2: an existing root entry is
+  // replaced at its position instead of being appended twice.
+  int insertRow = m_folderModel->rowCount();
+  for (int row = 0; row < m_folderModel->rowCount(); ++row) {
+    QStandardItem *entry = m_folderModel->item(row);
+    if (entry &&
+        QDir::cleanPath(entry->data(Qt::UserRole).toString()) == cleanPath) {
+      insertRow = row;
+      m_folderModel->removeRow(row);
+      break;
+    }
+  }
+
   QFileIconProvider iconProvider;
   QStandardItem *rootItem = new QStandardItem(
       iconProvider.icon(QFileIconProvider::Folder), dir.dirName());
   rootItem->setData(dir.absolutePath(), Qt::UserRole);
-  m_folderModel->appendRow(rootItem);
+  m_folderModel->insertRow(insertRow, rootItem);
   if (recursive)
     addSubfoldersRecursively(path, rootItem);
   m_treeView->expand(rootItem->index());
-  m_treeView->setCurrentIndex(rootItem->index());
-  onFolderClicked(rootItem->index());
+  if (select) {
+    m_treeView->setCurrentIndex(rootItem->index());
+    onFolderClicked(rootItem->index());
+  }
 }
 
 void MainWindow::addSubfoldersRecursively(const QString &path,
@@ -563,9 +645,7 @@ void MainWindow::onFolderClicked(const QModelIndex &index) {
     return;
   QString path = QDir::cleanPath(rawPath);
   m_statusLabel->setText(tr("Selected: ") + path);
-  QString dbFilter = QString("folder_path = '%1'").arg(path.replace("'", "''"));
-  m_galleryModel->setFilter(dbFilter);
-  m_galleryModel->select();
+  m_galleryModel->setFolder(path);
 }
 
 void MainWindow::showFolderContextMenu(const QPoint &pos) {
@@ -598,11 +678,18 @@ void MainWindow::removeSelectedAlbums() {
   };
   QList<QPersistentModelIndex> albums;
   QStringList paths;
+  QStringList rootPaths;
   for (const QModelIndex &index : selected) {
     if (hasSelectedAncestor(index))
       continue;
     albums.append(index);
-    paths.append(QDir::cleanPath(index.data(Qt::UserRole).toString()));
+    const QString path =
+        QDir::cleanPath(index.data(Qt::UserRole).toString());
+    paths.append(path);
+    // navigation-persistence-and-safe-filter AC-4: only removed root entries
+    // are forgotten from the saved navigation list.
+    if (!index.parent().isValid())
+      rootPaths.append(path);
   }
 
   if (QMessageBox::question(
@@ -619,8 +706,7 @@ void MainWindow::removeSelectedAlbums() {
   const QModelIndex current = m_treeView->currentIndex();
   for (QModelIndex i = current; i.isValid(); i = i.parent()) {
     if (albums.contains(QPersistentModelIndex(i))) {
-      m_galleryModel->setFilter("1 = 0");
-      m_galleryModel->select();
+      m_galleryModel->clearFolder();
       break;
     }
   }
@@ -629,6 +715,8 @@ void MainWindow::removeSelectedAlbums() {
     if (album.isValid())
       m_folderModel->removeRow(album.row(), album.parent());
   }
+
+  forgetRootFolders(rootPaths);
 
   runDbMaintenance(
       [paths]() { return DatabaseManager::instance().deleteFolders(paths); },
@@ -671,18 +759,13 @@ void MainWindow::onImageChanged(const QString &path) {
   QPixmapCache::remove("thumb_" + path);
   Photo p(path);
   const auto summary = p.readSummary();
-  const QString &cp = summary.copyright;
-  const QString &gps = summary.gpsDecimal;
-  QModelIndexList matches = m_galleryModel->match(
-      m_galleryModel->index(0, 1), Qt::DisplayRole, path, 1, Qt::MatchExactly);
-  if (!matches.isEmpty()) {
-    int row = matches.first().row();
-    m_galleryModel->setData(m_galleryModel->index(row, 8), cp);
-    m_galleryModel->setData(m_galleryModel->index(row, 9), gps);
-    m_galleryModel->submitAll();
-  } else {
-    m_galleryModel->select();
+  // navigation-persistence-and-safe-filter AC-6: write the edited summary with
+  // a bound UPDATE and then refresh the gallery from the database.
+  if (!DatabaseManager::instance().updateSummary(path, summary.copyright,
+                                                 summary.gpsDecimal)) {
+    qWarning() << "[DB] updateSummary failed for" << path;
   }
+  m_galleryModel->select();
 }
 
 void MainWindow::selectAllImages() {

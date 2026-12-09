@@ -79,6 +79,20 @@ public:
    */
   bool deleteFolders(const QStringList &folderPaths);
 
+  /**
+   * @brief Update the cached copyright and GPS summary of one image.
+   *
+   * Uses a prepared UPDATE with bound parameters on the GUI thread
+   * connection.
+   *
+   * @param path Absolute path of the image.
+   * @param copyright New copyright value.
+   * @param gpsDecimal New decimal GPS value.
+   * @return true on success, false otherwise.
+   */
+  bool updateSummary(const QString &path, const QString &copyright,
+                     const QString &gpsDecimal);
+
 private:
   DatabaseManager() = default;
   ~DatabaseManager() = default;

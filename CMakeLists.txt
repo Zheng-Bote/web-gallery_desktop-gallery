@@ -145,6 +145,7 @@ set(PROJECT_SOURCES
     src/main.cpp
     src/MainWindow.cpp
     src/DatabaseManager.cpp
+    src/GalleryModel.cpp
     src/ImageIndexer.cpp
     src/ThumbnailDelegate.cpp
     src/rz_photo.cpp
@@ -169,6 +170,7 @@ set(PROJECT_SOURCES
     # Header Files (Zwingend notwendig für MOC!)
     include/MainWindow.hpp
     include/DatabaseManager.hpp
+    include/GalleryModel.hpp
     include/ImageIndexer.hpp
     include/ThumbnailDelegate.hpp
     include/rz_photo.hpp
