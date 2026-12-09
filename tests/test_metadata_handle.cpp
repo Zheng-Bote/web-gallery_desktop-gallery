@@ -25,6 +25,8 @@
 #include <QImage>
 #include <QTemporaryDir>
 
+#include <memory>
+
 #include <exiv2/exiv2.hpp>
 
 #include "ImageFormats.hpp"
@@ -98,6 +100,47 @@ bool writeRawSidecar(const QString &imagePath, const QString &key,
   }
 }
 
+/// Write a sidecar directly with a multi-value XMP key, as another tool would.
+bool writeRawSidecarValues(const QString &imagePath, const QString &key,
+                           const QStringList &values) {
+  try {
+    auto sidecar = Exiv2::ImageFactory::create(
+        Exiv2::ImageType::xmp,
+        ImageFormats::sidecarPath(imagePath).toStdString());
+    auto bag = std::make_unique<Exiv2::XmpArrayValue>(Exiv2::xmpBag);
+    for (const QString &value : values)
+      bag->read(value.toStdString());
+    Exiv2::XmpData xmpData;
+    xmpData.add(Exiv2::XmpKey(key.toStdString()), bag.get());
+    sidecar->setXmpData(xmpData);
+    sidecar->writeMetadata();
+    return true;
+  } catch (const Exiv2::Error &) {
+    return false;
+  }
+}
+
+/// All values of one XMP key, without the sidecar overlay.
+QStringList rawXmpValueList(const QString &path, const QString &key) {
+  QStringList values;
+  try {
+    auto image = Exiv2::ImageFactory::open(path.toStdString());
+    image->readMetadata();
+    for (const auto &entry : image->xmpData()) {
+      if (entry.key() != key.toStdString())
+        continue;
+      if (entry.typeId() != Exiv2::langAlt && entry.count() > 1) {
+        for (size_t i = 0; i < entry.count(); ++i)
+          values << QString::fromStdString(entry.toString(i));
+      } else {
+        values << QString::fromStdString(entry.toString());
+      }
+    }
+  } catch (const Exiv2::Error &) {
+  }
+  return values;
+}
+
 } // namespace
 
 class TestMetadataHandle : public QObject {
@@ -108,6 +151,10 @@ private slots:
   void heicXmpEditSurvives_ac4();
   void heicExifEditAfterSidecar_ac4();
   void heicSidecarOnlyChanges_ac4();
+  void gpsAndExifTogether_ac4();
+  void multiValueSubjectKept_ac4();
+  void gpsRemoval_ac4();
+  void repeatedSave_ac4();
   void sidecarOverrides_ac5();
   void heicGpsOverlay_ac5();
   void langAltDisplay_ac5();
@@ -219,6 +266,146 @@ void TestMetadataHandle::heicSidecarOnlyChanges_ac4() {
   const QByteArray sidecarContent = sidecarFile.readAll();
   QVERIFY(!sidecarContent.contains("Test Copyright"));
   QVERIFY(!sidecarContent.contains("Tester"));
+  QCOMPARE(fileHash(heic), before);
+}
+
+void TestMetadataHandle::gpsAndExifTogether_ac4() {
+  // image-formats-heic AC-4: Artist, Copyright and GPS written in one go all
+  // survive save and reopen, because Exif is diffed as a full XMP mapping.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const QString heic = copySampleHeic(temp);
+  QVERIFY(!heic.isEmpty());
+  const QByteArray before = fileHash(heic);
+
+  RzMetadata::DefaultMetaStruct meta;
+  meta.exifDefault[QStringLiteral("Exif.Image.Artist")] =
+      QStringLiteral("Gps Artist");
+  meta.exifDefault[QStringLiteral("Exif.Image.Copyright")] =
+      QStringLiteral("Gps Copyright");
+  meta.exifDefault[QStringLiteral("Exif.GPSInfo.GPSLatitude")] =
+      QStringLiteral("52/1 31/1 30/1");
+  meta.exifDefault[QStringLiteral("Exif.GPSInfo.GPSLatitudeRef")] =
+      QStringLiteral("N");
+  meta.exifDefault[QStringLiteral("Exif.GPSInfo.GPSLongitude")] =
+      QStringLiteral("13/1 24/1 0/1");
+  meta.exifDefault[QStringLiteral("Exif.GPSInfo.GPSLongitudeRef")] =
+      QStringLiteral("E");
+
+  Photo photo(heic);
+  QVERIFY(photo.writeAllMetadata(meta));
+  QCOMPARE(fileHash(heic), before);
+
+  auto handle = MetadataHandle::open(heic);
+  QVERIFY(handle);
+  QCOMPARE(QString::fromStdString(handle->exifData()
+                                      [QStringLiteral("Exif.Image.Artist")
+                                           .toStdString()]
+                                          .toString()),
+           QStringLiteral("Gps Artist"));
+  QCOMPARE(QString::fromStdString(handle->exifData()
+                                      [QStringLiteral("Exif.Image.Copyright")
+                                           .toStdString()]
+                                          .toString()),
+           QStringLiteral("Gps Copyright"));
+  QCOMPARE(QString::fromStdString(handle->exifData()
+                                      [QStringLiteral("Exif.GPSInfo.GPSLatitudeRef")
+                                           .toStdString()]
+                                          .toString()),
+           QStringLiteral("N"));
+  QCOMPARE(fileHash(heic), before);
+}
+
+void TestMetadataHandle::multiValueSubjectKept_ac4() {
+  // image-formats-heic AC-4: a multi-value sidecar key (Xmp.dc.subject) is
+  // compared as a whole and survives a save of an unrelated XMP key.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const QString heic = copySampleHeic(temp);
+  QVERIFY(!heic.isEmpty());
+  const QByteArray before = fileHash(heic);
+  QVERIFY(writeRawSidecarValues(heic, QStringLiteral("Xmp.dc.subject"),
+                                {QStringLiteral("alpha"),
+                                 QStringLiteral("beta")}));
+
+  Photo photo(heic);
+  QVERIFY(photo.writeXmp(QStringLiteral("Xmp.xmp.Rating"),
+                         QStringLiteral("4")));
+  QCOMPARE(fileHash(heic), before);
+
+  const QString sidecar = ImageFormats::sidecarPath(heic);
+  QCOMPARE(rawXmpValueList(sidecar, QStringLiteral("Xmp.dc.subject")),
+           QStringList({QStringLiteral("alpha"), QStringLiteral("beta")}));
+  QCOMPARE(rawXmpValue(sidecar, QStringLiteral("Xmp.xmp.Rating")),
+           QStringLiteral("4"));
+  QCOMPARE(fileHash(heic), before);
+}
+
+void TestMetadataHandle::gpsRemoval_ac4() {
+  // image-formats-heic AC-4: removing the four GPS Exif keys removes their XMP
+  // representation from the sidecar, so neither comes back on reopen.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const QString heic = copySampleHeic(temp);
+  QVERIFY(!heic.isEmpty());
+  const QByteArray before = fileHash(heic);
+
+  RzMetadata::DefaultMetaStruct meta;
+  meta.exifDefault[QStringLiteral("Exif.GPSInfo.GPSLatitude")] =
+      QStringLiteral("52/1 31/1 30/1");
+  meta.exifDefault[QStringLiteral("Exif.GPSInfo.GPSLatitudeRef")] =
+      QStringLiteral("N");
+  meta.exifDefault[QStringLiteral("Exif.GPSInfo.GPSLongitude")] =
+      QStringLiteral("13/1 24/1 0/1");
+  meta.exifDefault[QStringLiteral("Exif.GPSInfo.GPSLongitudeRef")] =
+      QStringLiteral("E");
+
+  Photo photo(heic);
+  QVERIFY(photo.writeAllMetadata(meta));
+
+  const QStringList gpsKeys = {
+      QStringLiteral("Exif.GPSInfo.GPSLatitude"),
+      QStringLiteral("Exif.GPSInfo.GPSLatitudeRef"),
+      QStringLiteral("Exif.GPSInfo.GPSLongitude"),
+      QStringLiteral("Exif.GPSInfo.GPSLongitudeRef")};
+  QVERIFY(photo.writeAllMetadata(RzMetadata::DefaultMetaStruct(), gpsKeys));
+  QCOMPARE(fileHash(heic), before);
+
+  auto handle = MetadataHandle::open(heic);
+  QVERIFY(handle);
+  QVERIFY(handle->exifData().findKey(
+              Exiv2::ExifKey("Exif.GPSInfo.GPSLatitude")) ==
+          handle->exifData().end());
+  QVERIFY(handle->xmpData().findKey(Exiv2::XmpKey("Xmp.exif.GPSLatitude")) ==
+          handle->xmpData().end());
+  QCOMPARE(fileHash(heic), before);
+}
+
+void TestMetadataHandle::repeatedSave_ac4() {
+  // image-formats-heic AC-4: after a successful save() the snapshots follow the
+  // written state, so a second save() of the same handle carries only its own
+  // change and the later Exif edit wins over the earlier XMP edit.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const QString heic = copySampleHeic(temp);
+  QVERIFY(!heic.isEmpty());
+  const QByteArray before = fileHash(heic);
+
+  auto handle = MetadataHandle::open(heic);
+  QVERIFY(handle);
+  handle->xmpData()[QStringLiteral("Xmp.dc.rights").toStdString()] =
+      "First XMP";
+  handle->save();
+  handle->exifData()[QStringLiteral("Exif.Image.Copyright").toStdString()] =
+      "Second Exif";
+  handle->save();
+  QCOMPARE(fileHash(heic), before);
+
+  auto reopened = MetadataHandle::open(heic);
+  QVERIFY(reopened);
+  QCOMPARE(xmpDisplayText(reopened->xmpData()[QStringLiteral("Xmp.dc.rights")
+                                                  .toStdString()]),
+           QStringLiteral("Second Exif"));
   QCOMPARE(fileHash(heic), before);
 }
 
