@@ -137,6 +137,22 @@ public:
 - Pfade aus `manifest.jsonl` werden beim Wiederherstellen nur als Ziele innerhalb der Einträge verwendet; Umbenennen überschreibt nie eine vorhandene Datei.
 - Alle neuen SQL-Anweisungen sind gebunden.
 
+## Präzisierungen nach dem Review
+
+**Lebenszyklus des Indexers (AC-5).** `ImageIndexer` ist ein `QObject` des GUI-Threads und darf nicht im Worker-Thread gelöscht werden. Daher `setAutoDelete(false)`; `finished` wird mit `QObject::deleteLater` des Indexers verbunden und mit einem Lambda auf `this` (`Qt::QueuedConnection`), das nur dann `m_activeIndexer = nullptr` setzt und `startNextScan()` aufruft, wenn `m_activeIndexer == indexer` gilt. `m_activeIndexer` ist ein roher Zeiger, der nur im GUI-Thread gelesen und geschrieben wird; das Objekt lebt bis zu seinem `deleteLater`, daher ist `cancel()` immer gültig.
+
+**Abgebrochener Scan.** Vor dem Löschblock prüft der Indexer das Abbruch-Flag noch einmal; ist es gesetzt, verwirft er die Transaktion (`rollback()`) statt sie zu bestätigen und sendet kein `filesChanged`. So schreibt ein von `runDbMaintenance()` abgebrochener Scan keine gerade gelöschten Zeilen zurück.
+
+**Neue Unterordner (AC-1).** `syncWatchedChildren()` reiht für jeden neu eingehängten Unterordner einen rekursiven Scan ein (`enqueueScan(child, true, false)`), wie für verschwundene. Ist ein verschwundener Ordner ein rekursiver Wurzelordner, wird er rekursiv gescannt.
+
+**Wirkungsbereich eines Ausschlusses (AC-12).** Ein Ausschluss `E` gilt für einen Pfad `P` nur, wenn `P` gleich `E` ist oder darunter liegt **und** der Wurzelordner der Navigation, zu dem `P` gehört, oberhalb von `E` liegt. Ein Wurzelordner, den der Nutzer selbst unterhalb von `E` öffnet, ist also nicht ausgeschlossen, und der Ausschluss `E` bleibt für den übergeordneten Wurzelordner bestehen. `Navigation/excluded` wird wie `Navigation/roots` als Array (`beginWriteArray`, vorher `remove`) gespeichert.
+
+**Überwachte Ordner.** `MainWindow` führt die überwachten Pfade in einem `QSet<QString>` (kein `directories()` je Ordner); `removePaths` nur mit nicht leerer Liste. Die Warnung bei erreichter Grenze erscheint nach dem Scan-Status (bzw. nach dem Laden der Sprache beim Start) und wird nicht sofort überschrieben; „Clear Database Cache“ setzt sie zurück. Die Statuszeile meldet „Scan complete.“ erst, wenn die Warteschlange leer ist.
+
+**Sicherungsnamen (AC-10).** Die Endung `-N` wird über alle Sicherungen derselben Sekunde vergeben, unabhängig von der Operation, und das Aufräumen in `begin()` löscht nie das gerade angelegte Verzeichnis. `countManifestEntries()` zählt nur Zeilen, die gültiges JSON mit `file` sind. Ist `manifest.jsonl` nicht lesbar, meldet `restore()` das als Fehler (Sicherung übersprungen, Meldung an den Nutzer).
+
+**Worker der Massenoperationen.** Die Worker von Umbenennen und den drei Default-Metadaten-Aktionen benutzen `QCoreApplication::instance()` als Kontext von `invokeMethod` und werten `safeThis` nur im GUI-Thread aus, wie der Adress-Lookup (Paket 1).
+
 ## Anschluss an den gemergten Code
 
 - Pfade (Ausschlüsse, Watcher, Warteschlange) benutzen die Normalform `normalizedPath()` aus `MainWindow.cpp` (Paket 2), wie `Navigation/roots`.
