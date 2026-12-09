@@ -93,12 +93,16 @@
   - **Maßnahme:** `QFileSystemWatcher` für geöffnete Ordner; neue oder geänderte Bilder inkrementell nachindizieren.
 
 - [x] **4.2 Sicherung vor Massenänderungen**
-  - **Maßnahme:** Vor Adress-Lookup, Default-Metadaten und Umbenennen die bisherigen Metadaten als XMP-Sidecar sichern; Wiederherstellen ermöglichen.
+  - **Maßnahme:** Vor Adress-Lookup, Default-Metadaten und Umbenennen die bisherigen Metadaten sichern (Exiv2-`.exv` im Benutzerprofil, ADR 0003); Wiederherstellen ermöglichen.
 
 - [x] **4.3 Entfernte Unterordner bleiben entfernt**
   - **Problem:** Wird ein Unterordner eines rekursiv geöffneten Wurzelordners per „Album entfernen“ entfernt, erscheint er nach einem Neustart wieder im Baum (Paket 2). Mit 4.1 (Scan beim Start, Überwachung) wäre er sogar samt Bildern wieder da.
   - **Maßnahme:** Entfernte Unterordner als Ausschlüsse in `QSettings` speichern; Baumaufbau, Überwachung und Scans überspringen sie. Öffnet der Nutzer einen Ordner erneut, entfallen die Ausschlüsse in diesem Ordner.
   - **Einordnung:** Gehört zu Paket 6, weil erst 4.1 das Problem spürbar macht.
+
+- [ ] **4.4 Manueller Re-Scan mit Datei-Hash**
+  - **Problem:** Die Überwachung (4.1) sieht nur Änderungen an den Einträgen eines Ordners. Überschreibt ein anderes Programm ein Bild an Ort und Stelle, erkennt die App das erst beim nächsten Scan, und nur wenn sich Größe oder Änderungszeit geändert haben (PRD `folder-watch-and-metadata-backup`, AC-2 eingeschränkt).
+  - **Maßnahme:** Ein vom Nutzer ausgelöster Re-Scan eines Ordners, der zusätzlich einen Datei-Hash vergleicht und so auch Änderungen mit unveränderter Größe und Änderungszeit erkennt.
 
 ---
 
