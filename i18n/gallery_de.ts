@@ -809,6 +809,16 @@ Standard-API (Nominatim) verwenden oder die Konfiguration unter Einstellungen &g
 %1</translation>
     </message>
     <message>
+        <source>The backup could not be restored:
+%1</source>
+        <translation>Die Sicherung konnte nicht wiederhergestellt werden:
+%1</translation>
+    </message>
+    <message>
+        <source>Restore failed.</source>
+        <translation>Wiederherstellen fehlgeschlagen.</translation>
+    </message>
+    <message>
         <source>Backup Results</source>
         <translation>Sicherungsergebnis</translation>
     </message>

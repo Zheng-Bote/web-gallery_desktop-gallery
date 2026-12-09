@@ -164,6 +164,7 @@ private:
   QStringList loadExcludedFolders() const;
   void saveExcludedFolders();
   bool isExcluded(const QString &path) const;
+  QString navigationRootFor(const QString &path) const;
   void removeExclusionsUnder(const QString &path);
 
   void enqueueScan(const QString &path, bool recursive, bool front);
@@ -173,6 +174,8 @@ private:
   void addFolderToTree(const QString &path, bool recursive, bool select = true);
   void addSubfoldersRecursively(const QString &path, QStandardItem *parentItem);
   void watchFolder(const QString &path);
+  void unwatchPaths(const QStringList &paths);
+  void showWatchWarning();
   QStringList subtreePaths(QStandardItem *item) const;
   QStandardItem *findFolderItem(const QString &path) const;
   void syncWatchedChildren(const QString &path);
@@ -320,8 +323,10 @@ private:
   QList<ScanRequest> m_scanQueue;
   QFileSystemWatcher *m_folderWatcher{nullptr};
   QTimer *m_watchTimer{nullptr};
+  QSet<QString> m_watchedFolders;
   QSet<QString> m_pendingDirs;
   bool m_watchWarningShown{false};
+  bool m_watchWarningPending{false};
 
   // --- Persistent exclusions (AC-12) ---
   QStringList m_excludedFolders;

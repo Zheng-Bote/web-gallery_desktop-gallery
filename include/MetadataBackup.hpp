@@ -93,6 +93,8 @@ public:
     int restored{0};
     QStringList skipped;
     QStringList changedPaths;
+    /// Non-empty when the backup could not be read at all.
+    QString error;
   };
 
   /**

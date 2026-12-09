@@ -33,7 +33,10 @@ restart part of AC-12). Run them against a build of the branch before merging.
 
 1. Open a folder with an indexed image and select it.
 2. Change the Copyright and the GPS coordinates of that image with another
-   program (for example `exiftool -Copyright="New Owner"`.
+   program, for example
+   `exiftool -Copyright="New Owner" -GPSLatitude=52.5200 -GPSLatitudeRef=N -GPSLongitude=13.4050 -GPSLongitudeRef=E photo.jpg`.
+   Run exiftool without `-overwrite_original_in_place`: it writes a temporary
+   file and renames it over the original, which is the case AC-2 describes.
 3. Wait without clicking in the application.
 
 **Expected result**
@@ -105,22 +108,32 @@ restart part of AC-12). Run them against a build of the branch before merging.
 
 1. Select several images and choose **Metadata > Write default Copyright to
    selected**; wait for the operation to finish.
-2. Change the Copyright of one of those images with another program and select
-   a new name for another one under **Pictures > Rename selected to Timestamp**.
-3. Choose **Metadata > Restore Backup...**.
-4. Check the table, select the operation of step 1 and click **Restore**, then
+2. Rename one of those images under **Pictures > Rename selected to Timestamp**
+   and wait for the operation to finish.
+3. Change the Copyright of one of the remaining images with another program
+   and note the old names of the renamed image.
+4. Choose **Metadata > Restore Backup...**.
+5. Check the table, select the **rename** operation and click **Restore**, then
    confirm.
+6. Select the **default copyright** operation and click **Restore**, then
+   confirm. The rename backup is restored first, so the copyright entries
+   refer to the restored file names.
+7. Skipped case: repeat steps 1 and 2 with a single image, create a new file
+   with the old name of the renamed image, then restore the rename operation.
 
 **Expected result**
 
 - folder-watch-and-metadata-backup AC-9: the dialog lists the stored operations
   newest first with time, a readable operation name and the number of files.
-- folder-watch-and-metadata-backup AC-9: after restoring, the metadata of the
-  images equals the state before step 1, and a renamed image has its old name
-  back when that name is free.
+- folder-watch-and-metadata-backup AC-9: after restoring the rename backup, the
+  renamed image has its old name back when that name is free; the copyright
+  backup then restores the metadata of the images to the state before step 1.
 - folder-watch-and-metadata-backup AC-9: the gallery shows the restored values
   and names, and skipped files (for example a file deleted in between) are
   reported by name.
+- folder-watch-and-metadata-backup AC-9: in the skipped case the file whose old
+  name is taken is not overwritten; it is reported as skipped and keeps its new
+  name.
 - folder-watch-and-metadata-backup AC-9: the restored operation stays in the
   list; restoring it a second time is harmless.
 

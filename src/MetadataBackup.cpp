@@ -88,21 +88,22 @@ bool appendJsonLine(const QString &path, const QJsonObject &object,
   return true;
 }
 
-/// Count the manifest lines without the header line.
+/// Count the manifest entries: only lines that are valid JSON objects with a
+/// "file" key. A truncated line from a crash and the header are not counted.
 int countManifestEntries(const QString &dir) {
   QFile file(manifestPath(dir));
   if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
     return 0;
   int count = 0;
-  bool header = true;
   while (!file.atEnd()) {
     const QByteArray line = file.readLine().trimmed();
     if (line.isEmpty())
       continue;
-    if (header) {
-      header = false;
+    const QJsonDocument document = QJsonDocument::fromJson(line);
+    if (!document.isObject())
       continue;
-    }
+    if (!document.object().contains(QStringLiteral("file")))
+      continue;
     ++count;
   }
   return count;
@@ -124,13 +125,17 @@ bool parseBackupName(const QString &name, QString *stamp,
   return true;
 }
 
-/// Remove everything but the newest @p keep operations.
-void pruneOldBackups(const QString &root, int keep) {
+/// Remove everything but the newest @p keep operations. @p keepDir is the
+/// directory created just now and is never removed.
+void pruneOldBackups(const QString &root, int keep, const QString &keepDir) {
   if (keep < 1)
     keep = 1;
   const QList<MetadataBackup::Info> backups = MetadataBackup::list(root);
-  for (int i = keep; i < backups.size(); ++i)
+  for (int i = keep; i < backups.size(); ++i) {
+    if (QDir::cleanPath(backups.at(i).dir) == QDir::cleanPath(keepDir))
+      continue;
     QDir(backups.at(i).dir).removeRecursively();
+  }
 }
 
 } // namespace
@@ -145,25 +150,23 @@ MetadataBackup::begin(Operation op, const QString &root, int keep) {
         QStringLiteral("cannot create backup root %1").arg(root));
 
   const QDateTime now = QDateTime::currentDateTime();
-  const QString base =
-      now.toString(QStringLiteral("yyyyMMdd-HHmmss")) + '-' + operationKey(op);
+  const QString stamp = now.toString(QStringLiteral("yyyyMMdd-HHmmss"));
+  const QString base = stamp + '-' + operationKey(op);
 
-  // Continue the suffix instead of reusing a freed base name: pruning may have
-  // deleted the base directory of the same second, and a reused base would
-  // sort older than the remaining -2..-N entries and be pruned again.
+  // folder-watch-and-metadata-backup AC-10: continue the suffix across all
+  // operations of the same second, independent of the operation. Pruning may
+  // have deleted lower suffixes, and a reused name would sort older than the
+  // remaining -2..-N entries and be pruned again.
   int highestSuffix = 0;
   const QStringList existing = rootDir.entryList(
       QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
   for (const QString &entry : existing) {
-    if (entry == base) {
-      highestSuffix = std::max(highestSuffix, 1);
+    QString entryStamp;
+    MetadataBackup::Operation entryOp = MetadataBackup::Operation::DefaultAll;
+    int suffix = 1;
+    if (!parseBackupName(entry, &entryStamp, &entryOp, &suffix))
       continue;
-    }
-    if (!entry.startsWith(base + '-'))
-      continue;
-    bool ok = false;
-    const int suffix = entry.mid(base.size() + 1).toInt(&ok);
-    if (ok)
+    if (entryStamp == stamp)
       highestSuffix = std::max(highestSuffix, suffix);
   }
   const QString name =
@@ -184,7 +187,7 @@ MetadataBackup::begin(Operation op, const QString &root, int keep) {
         QStringLiteral("cannot write manifest in %1: %2").arg(dir, error));
   }
 
-  pruneOldBackups(root, keep);
+  pruneOldBackups(root, keep, dir);
 
   MetadataBackup backup;
   backup.m_state = std::make_shared<State>();
@@ -301,8 +304,14 @@ MetadataBackup::RestoreResult
 MetadataBackup::restore(const QString &backupDir) {
   RestoreResult result;
   QFile manifest(manifestPath(backupDir));
-  if (!manifest.open(QIODevice::ReadOnly | QIODevice::Text))
+  if (!manifest.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    // folder-watch-and-metadata-backup AC-9: an unreadable manifest is
+    // reported as an error instead of silently restoring nothing.
+    result.error =
+        QStringLiteral("cannot read manifest %1: %2")
+            .arg(manifestPath(backupDir), manifest.errorString());
     return result;
+  }
 
   QList<QJsonObject> entries;
   while (!manifest.atEnd()) {

@@ -785,6 +785,16 @@ Use the default API (Nominatim) or set up the configuration under Settings &gt; 
 %1</translation>
     </message>
     <message>
+        <source>The backup could not be restored:
+%1</source>
+        <translation>The backup could not be restored:
+%1</translation>
+    </message>
+    <message>
+        <source>Restore failed.</source>
+        <translation>Restore failed.</translation>
+    </message>
+    <message>
         <source>Backup Results</source>
         <translation>Backup Results</translation>
     </message>
