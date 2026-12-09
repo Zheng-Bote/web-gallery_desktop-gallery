@@ -30,12 +30,12 @@
   - **Betroffene Dateien:** `include/MainWindow.hpp`, `src/MainWindow.cpp`
   - **Maßnahme:** Fortschrittsdialog mit „Abbrechen“ und atomarem Abbruch-Flag (analog `ImageIndexer::cancel()`); laufenden Lookup beim Beenden der App abbrechen. Dabei auch die offene Abbruch-Logik beim Upload umsetzen (`// Todo: Cancel logic`).
 
-- [ ] **1.3 Navigation über Neustarts erhalten**
+- [x] **1.3 Navigation über Neustarts erhalten**
   - **Problem:** Die SQLite-Datenbank bleibt erhalten, der Ordnerbaum nicht – nach dem Start ist die Navigation leer, obwohl die Einträge indiziert sind.
   - **Betroffene Dateien:** `include/MainWindow.hpp`, `src/MainWindow.cpp`
   - **Maßnahme:** Geöffnete Wurzelordner (inkl. „rekursiv“) in `QSettings` speichern und beim Start wiederherstellen; „Album entfernen“ und „Clear Database Cache“ aktualisieren die gespeicherte Liste.
 
-- [ ] **1.4 Galerie-Filter ohne String-Konkatenation (Rest von SEC-04)**
+- [x] **1.4 Galerie-Filter ohne String-Konkatenation (Rest von SEC-04)**
   - **Problem:** `MainWindow::onFolderClicked()` baut den SQL-Filter per String (mit Escaping von `'`); die Root-Spec fordert prepared statements für alle SQLite-Zugriffe.
   - **Betroffene Dateien:** `src/MainWindow.cpp`, ggf. `desktop-gallery.sdd`
   - **Maßnahme:** Auf ein Modell mit gebundenen Parametern umstellen (z. B. `QSqlQueryModel` mit `prepare()`/`bindValue()`) oder die Ausnahme für `QSqlTableModel::setFilter()` bewusst in der Spec festhalten.

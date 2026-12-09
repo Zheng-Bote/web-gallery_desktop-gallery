@@ -63,6 +63,7 @@ Beyond viewing images, it serves as a comprehensive **Metadata Editor** and **Wo
 ### 🚀 Performance & Core
 
 - **Database-Driven:** High-performance SQLite backend with caching for instant search and filtering.
+- **Persistent Navigation:** Opened root folders, including whether they were opened recursively, are restored after a restart; the gallery reloads their images from the SQLite cache without a rescan.
 - **Multithreading:** Asynchronous recursive folder scanning and thumbnail generation.
 - **Cross-Platform:** Runs natively on Linux, macOS, and Windows.
 
