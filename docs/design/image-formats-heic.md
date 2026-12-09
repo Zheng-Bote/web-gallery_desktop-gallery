@@ -134,16 +134,17 @@ Test-HEIC: eine kleine Datei unter `tests/data/` (z. B. mit `heif-enc` aus einem
 
 **Lesen (`open`, AC-5).** `copyXmpToExif`/`copyXmpToIptc` werden nur auf das XMP des Sidecars angewendet, nicht auf das mit dem eingebetteten XMP zusammengeführte; eingebettetes XMP verdrängt also kein eingebettetes Exif. Danach hält `MetadataHandle` einen Schnappschuss der drei Blöcke (Exif, IPTC, XMP) und das XMP des Sidecars (leer, wenn keines existiert).
 
-**Schreiben ins Sidecar (`save`, AC-4).** Ins Sidecar geht nur, was sich seit `open()` geändert hat, damit unveränderte eingebettete Werte keine Änderung überschreiben:
-1. Ausgangspunkt ist das XMP des Sidecars aus `open()`.
-2. Geänderte oder neue Exif-Einträge (Vergleich mit dem Schnappschuss nach Schlüssel und Wert) werden mit `copyExifToXmp` über eine `ExifData`, die nur diese Einträge enthält, übertragen; ist ein `Exif.GPSInfo.*`-Eintrag darunter, gehört die ganze GPS-Gruppe dazu (Breite/Länge brauchen ihre Ref-Einträge). Ebenso IPTC mit `copyIptcToXmp`.
-3. Geänderte, neue und entfernte XMP-Einträge werden zuletzt angewendet; ausdrückliche XMP-Änderungen haben Vorrang.
-4. Entfernte Exif-/IPTC-/XMP-Einträge entfernen den entsprechenden XMP-Schlüssel aus dem Sidecar. Ein eingebetteter Wert bleibt bestehen (siehe „Löschen von Werten bei HEIC/HEIF“).
+**Schreiben ins Sidecar (`save`, AC-4).** Ins Sidecar geht nur, was sich seit `open()` (bzw. seit dem letzten `save()` desselben Handles) geändert hat, damit unveränderte eingebettete Werte keine Änderung überschreiben. Verglichen wird im XMP-Raum, Schlüssel für Schlüssel mit der vollständigen Werteliste (mehrwertige Schlüssel wie `Xmp.dc.subject` als Ganzes):
+1. Ausgangspunkt ist das XMP des Sidecars.
+2. Exif und IPTC: Der vollständige Schnappschuss und der vollständige aktuelle Stand werden je mit `copyExifToXmp`/`copyIptcToXmp` in ein eigenes XMP abgebildet (so entstehen GPS-Werte mit ihren Ref-Einträgen und mehrwertige Schlüssel korrekt). Jeder Schlüssel, dessen Werteliste sich zwischen beiden Abbildungen unterscheidet, wird im Ausgangs-XMP durch alle aktuellen Werte ersetzt; jeder Schlüssel, der nur in der Abbildung des Schnappschusses vorkommt, wird entfernt.
+3. XMP: ebenso zwischen Schnappschuss und aktuellem XMP, zuletzt angewendet; ausdrückliche XMP-Änderungen haben Vorrang.
+4. Ein eingebetteter Wert bleibt bestehen, wenn er entfernt wird (siehe „Löschen von Werten bei HEIC/HEIF“).
 5. Geschrieben wird atomar mit `QSaveFile` (XMP-Paket über `Exiv2::XmpParser::encode`), ohne das alte Sidecar vorher zu löschen; ebenso das Zurückkopieren in `MetadataBackup::restore`.
+6. Nach erfolgreichem Schreiben werden Schnappschüsse und das Sidecar-XMP des Handles auf den geschriebenen Stand gesetzt, sodass ein weiteres `save()` nur neue Änderungen überträgt.
 
 **Anzeigetext von XMP-Werten.** `LangAlt`-Werte (z. B. `Xmp.dc.rights`) liefern für Galerie, Einzelansicht und `readSummary()` den Eintrag `x-default` (sonst den ersten), ohne das Präfix `lang="x-default"`.
 
-**`canDecode`.** Entscheidet ohne Datei-I/O nach der Endung (Aliasse `jpg`→`jpeg`, `tif`→`tiff`, `heif`→`heic` falls nötig) gegen `QImageReader::supportedImageFormats()`. Eine defekte oder fehlende Datei ist kein „HEIF plugin missing“; der Platzhalter erscheint nur, wenn das Format nicht unterstützt wird.
+**`canDecode`.** Entscheidet ohne Datei-I/O nach der Endung (Aliasse `jpg`→`jpeg`, `tif`→`tiff`; für `heic` und `heif` genügt, dass eines der beiden unterstützt wird) gegen `QImageReader::supportedImageFormats()`. Eine defekte oder fehlende Datei ist kein „HEIF plugin missing“; der Platzhalter erscheint nur, wenn das Format nicht unterstützt wird.
 
 **Umbenennen und Sicherung.** Schlägt nach dem Umbenennen `recordRename` fehl, werden Bild und Sidecar zurückbenannt. `backupMetadata` schlägt für eine fehlende HEIC/HEIF-Datei fehl wie für jede andere. Der `exv`-Zweig von `restore` schreibt nur Dateien mit `MetadataWrite::InFile`. Nach dem Schreiben von Metadaten speichert `MainWindow` als `file_mtime` dasselbe Maximum aus Bild und Sidecar wie der Indexer (eine gemeinsame Hilfsfunktion).
 
