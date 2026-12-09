@@ -1224,18 +1224,19 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
       // Quota file location (AC-1, AC-2): resolve empty and relative paths
       // against the application data directory; absolute paths stay as they
       // are. Create the directory before the geocoder is built.
-      const std::string base_dir =
+      const std::filesystem::path base_dir{
           QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-              .toStdString();
+              .toStdU16String()};
       const std::filesystem::path quota_path =
           regeocode::resolve_quota_path(config_result.quota_file_path,
                                         base_dir);
-      QDir().mkpath(QString::fromStdString(quota_path.parent_path().string()));
+      QDir().mkpath(QString::fromStdU16String(
+          quota_path.parent_path().u16string()));
 
       auto client = std::make_unique<regeocode::HttpClient>();
       regeocode::ReverseGeocoder geocoder(
           config_result.apis, std::move(adapters), std::move(client),
-          quota_path.string());
+          quota_path);
       geocoder.set_cancel_flag(cancelFlag);
       geocoder.set_language_resolver([](const std::string &countryCode) {
         return GeoMetadata::localLanguage(QString::fromStdString(countryCode))
@@ -1273,57 +1274,59 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
           cancelled = true;
           break;
         }
-        ++processed;
         Photo p(path);
         QPointF gps = p.getGpsLatLon();
         if (qAbs(gps.x()) < 0.0001 && qAbs(gps.y()) < 0.0001) {
           qWarning() << "Skipping file without GPS:" << path;
-          continue;
-        }
-
-        try {
-          regeocode::Coordinates coords{gps.x(), gps.y()};
-          nlohmann::json result =
-              geocoder.reverse_geocode_fallback(coords, priority_list, "");
-
-          QString timezone;
+        } else {
           try {
-            nlohmann::json tz_result =
-                geocoder.reverse_geocode_json(coords, "timezone");
-            if (tz_result.contains("meta") && tz_result.contains("result") &&
-                tz_result["result"].contains("data")) {
-              auto resObjTz = tz_result["result"]["data"];
-              timezone =
-                  QString::fromStdString(resObjTz.value("timezone_id", ""));
+            regeocode::Coordinates coords{gps.x(), gps.y()};
+            nlohmann::json result =
+                geocoder.reverse_geocode_fallback(coords, priority_list, "");
+
+            QString timezone;
+            try {
+              nlohmann::json tz_result =
+                  geocoder.reverse_geocode_json(coords, "timezone");
+              if (tz_result.contains("meta") && tz_result.contains("result") &&
+                  tz_result["result"].contains("data")) {
+                auto resObjTz = tz_result["result"]["data"];
+                timezone =
+                    QString::fromStdString(resObjTz.value("timezone_id", ""));
+              }
+            } catch (const regeocode::CancelledError &) {
+              throw; // Cancellation must not be swallowed here.
+            } catch (const std::exception &) {
+              // Optional timezone API might not be configured or exceeded quota
+            }
+
+            if (result.contains("meta") && result.contains("result")) {
+              const QJsonObject resObj =
+                  QJsonDocument::fromJson(
+                      QByteArray::fromStdString(result["result"].dump()))
+                      .object();
+              if (p.writeAllMetadata(GeoMetadata::build(resObj, timezone),
+                                     GeoMetadata::managedKeys())) {
+                qDebug() << "Regeocode Data written to:"
+                         << QFileInfo(path).fileName();
+              }
             }
           } catch (const regeocode::CancelledError &) {
-            throw; // Cancellation must not be swallowed here.
-          } catch (const std::exception &) {
-            // Optional timezone API might not be configured or exceeded quota
+            // lookup-robustness AC-3/AC-4: cancellation ends the batch; it is
+            // not reported as an error and no further file is processed. The
+            // interrupted file does not count as processed.
+            cancelled = true;
+            break;
+          } catch (const std::exception &e) {
+            qWarning() << "Regeocode error for" << path << ":" << e.what();
           }
-
-          if (result.contains("meta") && result.contains("result")) {
-            const QJsonObject resObj =
-                QJsonDocument::fromJson(
-                    QByteArray::fromStdString(result["result"].dump()))
-                    .object();
-            if (p.writeAllMetadata(GeoMetadata::build(resObj, timezone),
-                                   GeoMetadata::managedKeys())) {
-              qDebug() << "Regeocode Data written to:"
-                       << QFileInfo(path).fileName();
-            }
-          }
-        } catch (const regeocode::CancelledError &) {
-          // lookup-robustness AC-3/AC-4: cancellation ends the batch; it is
-          // not reported as an error and no further file is processed.
-          cancelled = true;
-          break;
-        } catch (const std::exception &e) {
-          qWarning() << "Regeocode error for" << path << ":" << e.what();
         }
 
+        // Count a file only once it is finished: written, skipped for missing
+        // GPS, or failed with a non-cancel error.
+        ++processed;
         QMetaObject::invokeMethod(
-            safeThis,
+            QCoreApplication::instance(),
             [safeThis, processed, total]() {
               if (!safeThis)
                 return;
@@ -1337,7 +1340,7 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
 
       if (!cancelled) {
         QMetaObject::invokeMethod(
-            safeThis,
+            QCoreApplication::instance(),
             [safeThis]() {
               if (!safeThis)
                 return;
@@ -1358,7 +1361,7 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
       const QString errMsg = QString::fromStdString(e.what());
       qWarning() << "Regeocode-Fehler:" << errMsg;
       QMetaObject::invokeMethod(
-          safeThis,
+          QCoreApplication::instance(),
           [safeThis, errMsg]() {
             if (!safeThis)
               return;
@@ -1373,7 +1376,7 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
     }
     if (cancelled) {
       QMetaObject::invokeMethod(
-          safeThis,
+          QCoreApplication::instance(),
           [safeThis, processed, total]() {
             if (!safeThis)
               return;

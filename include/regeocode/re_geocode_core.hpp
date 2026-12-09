@@ -99,7 +99,7 @@ public:
       std::unordered_map<std::string, ApiConfig> configs,
       std::vector<ApiAdapterPtr> adapters,
       std::unique_ptr<HttpClient> http_client = std::make_unique<HttpClient>(),
-      const std::string &quota_file_path = "quota_status.json");
+      const std::filesystem::path &quota_file_path = "quota_status.json");
 
   /// Maps a country code (e.g. "DE") to the language of the local lookup.
   using LanguageResolver = std::function<std::string(const std::string &)>;

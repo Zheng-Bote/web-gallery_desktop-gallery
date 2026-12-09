@@ -15,6 +15,7 @@
  */
 
 #pragma once
+#include <filesystem>
 #include <mutex>
 #include <nlohmann/json.hpp>
 #include <string>
@@ -33,7 +34,7 @@ public:
    * "quota_status.json".
    */
   explicit QuotaManager(
-      const std::string &state_file_path = "quota_status.json");
+      const std::filesystem::path &state_file_path = "quota_status.json");
 
   /**
    * @brief Tries to reserve a request slot for a specific API.
@@ -53,7 +54,7 @@ private:
   void save();
   std::string get_current_date() const;
 
-  std::string file_path_;
+  std::filesystem::path file_path_;
   std::mutex mutex_; // Important for batch processing!
 
   // Structure: { "google": { "date": "2023-10-27", "count": 150 } }

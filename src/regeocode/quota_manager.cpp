@@ -24,7 +24,7 @@
 
 namespace regeocode {
 
-QuotaManager::QuotaManager(const std::string &state_file_path)
+QuotaManager::QuotaManager(const std::filesystem::path &state_file_path)
     : file_path_(state_file_path) {
   load();
 }

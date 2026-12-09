@@ -157,6 +157,13 @@ void UploadManager::onUploadProgress(qint64 bytesSent, qint64 bytesTotal) {
 }
 
 void UploadManager::onNetworkFinished(QNetworkReply *reply) {
+  // Ignore replies that are not the current request, e.g. a reply from a
+  // previous login/upload that finished after a new one started.
+  if (reply != m_currentReply) {
+    reply->deleteLater();
+    return;
+  }
+  m_currentReply = nullptr;
   reply->deleteLater();
 
   // A cancelled upload ends quietly: no token refresh, no retry, no error

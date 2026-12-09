@@ -185,7 +185,7 @@ ReverseGeocoder::ReverseGeocoder(
     std::unordered_map<std::string, ApiConfig> configs,
     std::vector<ApiAdapterPtr> adapters,
     std::unique_ptr<HttpClient> http_client,
-    const std::string &quota_file_path) // NEW: Path argument
+    const std::filesystem::path &quota_file_path) // NEW: Path argument
     : configs_(std::move(configs)), http_client_(std::move(http_client)),
       quota_manager_(quota_file_path) // NEW: Init with path
 {
@@ -248,6 +248,10 @@ ReverseGeocoder::reverse_geocode(const Coordinates &coords,
   if (it == configs_.end())
     throw std::runtime_error("Unknown API: " + api_name);
   const auto &cfg = it->second;
+
+  // A cancelled lookup must not consume a quota slot.
+  if (cancel_flag_ && cancel_flag_->load(std::memory_order_relaxed))
+    throw CancelledError("Lookup cancelled before reserving a quota slot");
 
   if (!quota_manager_.try_consume(cfg.name, cfg.daily_limit)) {
     throw std::runtime_error("Daily limit exceeded for API: " + cfg.name);

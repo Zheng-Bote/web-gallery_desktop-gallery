@@ -79,7 +79,7 @@ public:
   virtual HttpResponse get(const std::string &url, long timeout = 10) const;
 
 private:
-  mutable CancelFlag cancel_flag_;
+  CancelFlag cancel_flag_;
 };
 
 } // namespace regeocode
