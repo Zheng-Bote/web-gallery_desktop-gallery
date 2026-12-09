@@ -64,6 +64,21 @@ void Photo::setImageStruct(const QString &imageInput) {
 
 // --- METADATA HANDLE ---
 
+QString xmpDisplayText(const Exiv2::Xmpdatum &value) {
+  if (value.typeId() == Exiv2::langAlt) {
+    const auto *langAlt =
+        dynamic_cast<const Exiv2::LangAltValue *>(&value.value());
+    if (langAlt) {
+      const std::string xDefault = langAlt->toString(0);
+      if (!xDefault.empty())
+        return QString::fromStdString(xDefault);
+      if (!langAlt->value_.empty())
+        return QString::fromStdString(langAlt->value_.begin()->second);
+    }
+  }
+  return QString::fromStdString(value.toString());
+}
+
 MetadataHandle::MetadataHandle(const QString &path,
                                ImageFormats::MetadataWrite mode,
                                std::unique_ptr<Exiv2::Image> image)
@@ -559,7 +574,8 @@ const std::tuple<bool, QString> Photo::renameImageToTimestamp() {
   QString newPath = dirPath + "/" + newName + "." + imgStruct.fileSuffix;
 
   int counter = 1;
-  while (QFile::exists(newPath)) {
+  while (QFile::exists(newPath) ||
+         QFile::exists(ImageFormats::sidecarPath(newPath))) {
     if (newPath == imgStruct.fileAbsolutePath)
       return {true, newPath};
     newPath = dirPath + "/" + newName + "_" + QString::number(counter++) + "." +
@@ -699,7 +715,7 @@ QString Photo::getRawTagValue(const QString &key) {
     } else if (key.startsWith("Xmp.")) {
       Exiv2::XmpData &xmpData = handle->xmpData();
       if (xmpData.findKey(Exiv2::XmpKey(key.toStdString())) != xmpData.end())
-        return QString::fromStdString(xmpData[key.toStdString()].toString());
+        return xmpDisplayText(xmpData[key.toStdString()]);
     }
   } catch (...) {
   }
@@ -717,12 +733,11 @@ QString Photo::getCopyright() {
     Exiv2::XmpData &xmpData = handle->xmpData();
     if (xmpData.findKey(Exiv2::XmpKey("Xmp.plus.CopyrightOwner")) !=
         xmpData.end())
-      return QString::fromStdString(
-          xmpData["Xmp.plus.CopyrightOwner"].toString());
+      return xmpDisplayText(xmpData["Xmp.plus.CopyrightOwner"]);
     if (xmpData.findKey(Exiv2::XmpKey("Xmp.dc.rights")) != xmpData.end())
-      return QString::fromStdString(xmpData["Xmp.dc.rights"].toString());
+      return xmpDisplayText(xmpData["Xmp.dc.rights"]);
     if (xmpData.findKey(Exiv2::XmpKey("Xmp.dc.creator")) != xmpData.end())
-      return QString::fromStdString(xmpData["Xmp.dc.creator"].toString());
+      return xmpDisplayText(xmpData["Xmp.dc.creator"]);
 
     // 2. Priority: IPTC
     Exiv2::IptcData &iptcData = handle->iptcData();
@@ -899,13 +914,13 @@ Photo::BasicSummary Photo::readSummary() {
     const Exiv2::XmpData &xmpData = handle->xmpData();
     if (auto it = xmpData.findKey(Exiv2::XmpKey("Xmp.plus.CopyrightOwner"));
         it != xmpData.end()) {
-      summary.copyright = QString::fromStdString(it->toString());
+      summary.copyright = xmpDisplayText(*it);
     } else if (auto it = xmpData.findKey(Exiv2::XmpKey("Xmp.dc.rights"));
                it != xmpData.end()) {
-      summary.copyright = QString::fromStdString(it->toString());
+      summary.copyright = xmpDisplayText(*it);
     } else if (auto it = xmpData.findKey(Exiv2::XmpKey("Xmp.dc.creator"));
                it != xmpData.end()) {
-      summary.copyright = QString::fromStdString(it->toString());
+      summary.copyright = xmpDisplayText(*it);
     }
 
     if (summary.copyright.isEmpty()) {

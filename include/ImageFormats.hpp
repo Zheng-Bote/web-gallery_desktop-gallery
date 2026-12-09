@@ -71,7 +71,20 @@ MetadataWrite metadataWrite(const QString &path);
 QString sidecarPath(const QString &path);
 
 /**
+ * @brief Effective modification time in seconds since the epoch.
+ *
+ * For sidecar formats the maximum of image and sidecar mtime, otherwise the
+ * image mtime. Used by the indexer and after every metadata write so a sidecar
+ * change counts as a change of the image.
+ */
+qint64 fileMtime(const QString &path);
+
+/**
  * @brief True when QImageReader supports the format of the path.
+ *
+ * Decided by suffix and aliases (jpg -> jpeg, tif -> tiff, heif -> heic)
+ * against QImageReader::supportedImageFormats(); no file I/O. A missing or
+ * broken file is not a reason to report the format as unsupported.
  */
 bool canDecode(const QString &path);
 

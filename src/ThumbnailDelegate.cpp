@@ -138,7 +138,7 @@ void ThumbnailDelegate::paint(QPainter *painter,
                     placeholderPainter.setPen(Qt::gray);
                     placeholderPainter.drawText(
                         placeholder.rect().adjusted(10, 120, -10, 0),
-                        Qt::AlignHCenter | Qt::AlignTop,
+                        Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap,
                         QCoreApplication::translate("ThumbnailDelegate",
                                                     "HEIF plugin missing"));
                     placeholderPainter.end();

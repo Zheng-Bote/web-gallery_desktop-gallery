@@ -135,17 +135,9 @@ void ImageIndexer::run() {
       QString absPath = QDir::cleanPath(fi.absoluteFilePath());
       QString folderPath = QDir::cleanPath(fi.absolutePath());
       const qint64 fileSize = fi.size();
-      qint64 fileMtime = fi.lastModified().toSecsSinceEpoch();
-
       // image-formats-heic AC-6: for sidecar formats a change of the sidecar
       // counts as a change of the image.
-      if (ImageFormats::metadataWrite(absPath) ==
-          ImageFormats::MetadataWrite::Sidecar) {
-        const QFileInfo sidecar(ImageFormats::sidecarPath(absPath));
-        if (sidecar.exists())
-          fileMtime =
-              qMax(fileMtime, sidecar.lastModified().toSecsSinceEpoch());
-      }
+      const qint64 fileMtime = ImageFormats::fileMtime(absPath);
 
       // folder-watch-and-metadata-backup AC-12: files below an excluded
       // folder are skipped.

@@ -120,7 +120,9 @@ a build of the branch on macOS and on Linux, with and without the HEIF plugin.
 1. Read the embedded Copyright of the HEIC/HEIF file with `exiv2`.
 2. Write a different Copyright into the sidecar, for example with
    `exiv2 -M"set Xmp.dc.rights Sidecar Owner" IMG_1234.heic.xmp`, and add or
-   change a GPS position in the sidecar as well.
+   change a GPS position in the sidecar as well. The sidecar must already
+   exist: create it first with an edit in the detail view (see AC-4) or with
+   `exiv2`, because a missing `IMG_1234.heic.xmp` cannot be edited in place.
 3. Rescan the folder or restart the application.
 4. Check the gallery Copyright column, the detail view and the map tab.
 

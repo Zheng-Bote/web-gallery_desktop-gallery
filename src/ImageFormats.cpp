@@ -42,7 +42,7 @@ bool isReadable(const QString &path) {
 
 bool hasMetadataRead(const QString &path) {
   const QString suffix = QFileInfo(path).suffix().toLower();
-  return isReadable(path) && suffix != QLatin1String("bmp");
+  return readableSuffixes().contains(suffix) && suffix != QLatin1String("bmp");
 }
 
 MetadataWrite metadataWrite(const QString &path) {
@@ -58,10 +58,35 @@ MetadataWrite metadataWrite(const QString &path) {
 
 QString sidecarPath(const QString &path) { return path + QStringLiteral(".xmp"); }
 
+qint64 fileMtime(const QString &path) {
+  qint64 mtime = QFileInfo(path).lastModified().toSecsSinceEpoch();
+  if (metadataWrite(path) == MetadataWrite::Sidecar) {
+    const QFileInfo sidecar(sidecarPath(path));
+    if (sidecar.exists())
+      mtime = qMax(mtime, sidecar.lastModified().toSecsSinceEpoch());
+  }
+  return mtime;
+}
+
 bool canDecode(const QString &path) {
-  const QByteArray format = QImageReader::imageFormat(path);
-  return !format.isEmpty() &&
-         QImageReader::supportedImageFormats().contains(format.toLower());
+  // image-formats-heic AC-3: decide by suffix without opening the file, so a
+  // missing or broken file never triggers the "HEIF plugin missing" hint.
+  QString suffix = QFileInfo(path).suffix().toLower();
+  if (suffix == QLatin1String("jpg"))
+    suffix = QStringLiteral("jpeg");
+  else if (suffix == QLatin1String("tif"))
+    suffix = QStringLiteral("tiff");
+  else if (suffix == QLatin1String("heif"))
+    suffix = QStringLiteral("heic");
+  if (suffix.isEmpty())
+    return false;
+
+  const QList<QByteArray> formats = QImageReader::supportedImageFormats();
+  for (const QByteArray &format : formats) {
+    if (format.toLower() == suffix)
+      return true;
+  }
+  return false;
 }
 
 } // namespace ImageFormats

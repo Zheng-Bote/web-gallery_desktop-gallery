@@ -90,6 +90,15 @@ private:
 };
 
 /**
+ * @brief Plain display text of an XMP value.
+ *
+ * For a LangAlt value (for example Xmp.dc.rights) returns the x-default entry,
+ * otherwise the first entry, otherwise the value's toString(). The result never
+ * contains the "lang=..." qualifier.
+ */
+QString xmpDisplayText(const Exiv2::Xmpdatum &value);
+
+/**
  * @class Photo
  * @brief Main class for image manipulation and metadata handling.
  *

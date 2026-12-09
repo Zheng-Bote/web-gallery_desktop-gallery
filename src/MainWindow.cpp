@@ -209,6 +209,9 @@ void MainWindow::setupDatabase() { DatabaseManager::instance().init(); }
 void MainWindow::changeEvent(QEvent *event) {
   if (event->type() == QEvent::LanguageChange) {
     retranslateUi();
+    // The thumbnails cache the translated placeholder text; drop them so the
+    // next paint draws the new language.
+    QPixmapCache::clear();
   }
   QMainWindow::changeEvent(event);
 }
@@ -1372,8 +1375,17 @@ void MainWindow::renameSelectedImages() {
       // folder-watch-and-metadata-backup AC-7: a rename without a manifest
       // entry cannot be undone, so it is reverted and counted as failed.
       if (newPath != oldPath && !backup.recordRename(oldPath, newPath)) {
-        if (!QFile::rename(newPath, oldPath))
+        // image-formats-heic AC-7: the sidecar moved with the image, so the
+        // rollback has to move it back as well.
+        if (!QFile::rename(newPath, oldPath)) {
           qWarning() << "[Backup] Cannot rename back:" << newPath;
+        } else {
+          const QString newSidecar = ImageFormats::sidecarPath(newPath);
+          const QString oldSidecar = ImageFormats::sidecarPath(oldPath);
+          if (QFile::exists(newSidecar) &&
+              !QFile::rename(newSidecar, oldSidecar))
+            qWarning() << "[Backup] Cannot move the sidecar back:" << newSidecar;
+        }
         failed++;
         continue;
       }
@@ -1473,7 +1485,7 @@ void MainWindow::writeDefaultCopyrightToSelection() {
         const auto summary = p.readSummary();
         QFileInfo fi(path);
         updated.push_back({path, summary.copyright, summary.gpsDecimal,
-                           fi.size(), fi.lastModified().toSecsSinceEpoch()});
+                           fi.size(), ImageFormats::fileMtime(path)});
       }
     }
     QMetaObject::invokeMethod(
@@ -1552,7 +1564,7 @@ void MainWindow::writeDefaultGpsToSelection() {
         const auto summary = p.readSummary();
         QFileInfo fi(path);
         updated.push_back({path, summary.copyright, summary.gpsDecimal,
-                           fi.size(), fi.lastModified().toSecsSinceEpoch()});
+                           fi.size(), ImageFormats::fileMtime(path)});
       }
     }
     QMetaObject::invokeMethod(
@@ -1619,7 +1631,7 @@ void MainWindow::writeAllDefaultsToSelection() {
         const auto summary = p.readSummary();
         QFileInfo fi(path);
         updated.push_back({path, summary.copyright, summary.gpsDecimal,
-                           fi.size(), fi.lastModified().toSecsSinceEpoch()});
+                           fi.size(), ImageFormats::fileMtime(path)});
       }
     }
     QMetaObject::invokeMethod(
@@ -1758,7 +1770,7 @@ void MainWindow::updateDbMetadata(const QString &path) {
   query.addBindValue(cp);
   query.addBindValue(gps);
   query.addBindValue(fi.size());
-  query.addBindValue(fi.lastModified().toSecsSinceEpoch());
+  query.addBindValue(ImageFormats::fileMtime(path));
   query.addBindValue(path);
   query.exec();
 }
@@ -2189,8 +2201,9 @@ void MainWindow::exportSelectedToWebP() {
   bool optRename = actWebpRename->isChecked();
   m_statusLabel->setText(
       tr("Exporting %1 images to WebP...").arg(files.size()));
+  QPointer<MainWindow> safeThis(this);
   QFuture<void> future = QtConcurrent::run(
-      [files, this, optOversize, optOverwrite, optWatermark, optRename]() {
+      [files, safeThis, optOversize, optOverwrite, optWatermark, optRename]() {
         int successCount = 0;
         QStringList skipped;
         for (const QString &path : files) {
@@ -2208,19 +2221,26 @@ void MainWindow::exportSelectedToWebP() {
           if (photo.convertImages(75))
             successCount++;
         }
-        QMetaObject::invokeMethod(this, [this, successCount, skipped,
-                                         total = files.size()]() {
-          m_statusLabel->setText(tr("Export finished: %1 / %2 successful.")
-                                     .arg(successCount)
-                                     .arg(total));
-          QString message = tr("Successfully exported %1 of %2 images.")
-                                .arg(successCount)
-                                .arg(total);
-          if (!skipped.isEmpty())
-            message += "\n\n" + tr("HEIF plugin missing") + ":\n" +
-                       skipped.join('\n');
-          QMessageBox::information(this, tr("WebP Export"), message);
-        });
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [safeThis, successCount, skipped, total = files.size()]() {
+              if (!safeThis)
+                return;
+              safeThis->m_statusLabel->setText(
+                  safeThis->tr("Export finished: %1 / %2 successful.")
+                      .arg(successCount)
+                      .arg(total));
+              QString message =
+                  safeThis->tr("Successfully exported %1 of %2 images.")
+                      .arg(successCount)
+                      .arg(total);
+              if (!skipped.isEmpty())
+                message += "\n\n" + safeThis->tr("HEIF plugin missing") + ":\n" +
+                           skipped.join('\n');
+              QMessageBox::information(safeThis, safeThis->tr("WebP Export"),
+                                       message);
+            },
+            Qt::QueuedConnection);
       });
 }
 
@@ -2258,7 +2278,7 @@ void MainWindow::exportSelectedToAvif() {
             successCount++;
         }
         QMetaObject::invokeMethod(
-            safeThis,
+            QCoreApplication::instance(),
             [safeThis, successCount, skipped, total = files.size()]() {
               if (!safeThis)
                 return;

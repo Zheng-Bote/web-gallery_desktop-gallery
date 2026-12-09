@@ -26,6 +26,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSaveFile>
 
 #include <exiv2/exiv2.hpp>
 
@@ -111,23 +112,22 @@ int countManifestEntries(const QString &dir) {
   return count;
 }
 
-/// Copy @p source over @p target atomically: write a temporary file next to
-/// the target and rename it into place. A half-written sidecar is never left
-/// behind.
+/// Copy @p source over @p target atomically: write the content through a
+/// QSaveFile, which renames a temporary file into place. A half-written sidecar
+/// is never left behind.
 bool copyAtomic(const QString &source, const QString &target) {
-  const QString temp = target + QStringLiteral(".tmp");
-  QFile::remove(temp);
-  if (!QFile::copy(source, temp))
+  QFile in(source);
+  if (!in.open(QIODevice::ReadOnly))
     return false;
-  if (QFile::exists(target) && !QFile::remove(target)) {
-    QFile::remove(temp);
+  QSaveFile out(target);
+  if (!out.open(QIODevice::WriteOnly))
+    return false;
+  const QByteArray content = in.readAll();
+  if (out.write(content) != content.size()) {
+    out.cancelWriting();
     return false;
   }
-  if (!QFile::rename(temp, target)) {
-    QFile::remove(temp);
-    return false;
-  }
-  return true;
+  return out.commit();
 }
 
 /// Parse the time stamp and operation out of a backup directory name.
@@ -223,6 +223,14 @@ bool MetadataBackup::backupMetadata(const QString &path) {
   // Hold the lock for the whole entry: the counter and the manifest append
   // must stay in step even if several workers share this instance.
   std::lock_guard<std::mutex> lock(m_state->mutex);
+
+  // image-formats-heic AC-8: a missing file fails like any other format; the
+  // sidecar branch must not succeed just because an orphan sidecar exists.
+  if (!QFile::exists(path)) {
+    qWarning() << "[Backup] Missing file for" << path;
+    return false;
+  }
+
   const QString number =
       QStringLiteral("%1").arg(m_state->counter + 1, 6, 10, QLatin1Char('0'));
 
@@ -400,7 +408,8 @@ MetadataBackup::restore(const QString &backupDir) {
           result.skipped.append(file);
           continue;
         }
-      } else if (sidecarValue.isString()) {
+      } else if (sidecarValue.isString() &&
+                 !sidecarValue.toString().isEmpty()) {
         const QString source =
             QDir(backupDir).filePath(sidecarValue.toString());
         if (!QFile::exists(source) || !copyAtomic(source, target)) {
@@ -415,6 +424,13 @@ MetadataBackup::restore(const QString &backupDir) {
       ++result.restored;
       result.changedPaths.append(file);
     } else if (entry.contains(QStringLiteral("exv"))) {
+      // image-formats-heic AC-9: the .exv branch only writes formats whose
+      // metadata belongs in the file itself.
+      if (ImageFormats::metadataWrite(file) !=
+          ImageFormats::MetadataWrite::InFile) {
+        result.skipped.append(file);
+        continue;
+      }
       const QString exvPath =
           QDir(backupDir).filePath(entry.value(QStringLiteral("exv")).toString());
       if (!QFile::exists(file) || !QFile::exists(exvPath)) {
