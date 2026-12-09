@@ -1196,7 +1196,7 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
 
   // Progress dialog with a Cancel button (AC-4); remove a stale one.
   if (m_geoProgressDlg) {
-    m_geoProgressDlg->close();
+    m_geoProgressDlg->reset();
     delete m_geoProgressDlg.data();
   }
   m_geoProgressDlg = new QProgressDialog(tr("Geocoding..."), tr("Cancel"), 0,
@@ -1344,7 +1344,7 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
               safeThis->m_statusLabel->setText(
                   safeThis->tr("Lookup finished."));
               if (safeThis->m_geoProgressDlg)
-                safeThis->m_geoProgressDlg->close();
+                safeThis->m_geoProgressDlg->reset();
               QMessageBox::information(safeThis, safeThis->tr("Finished"),
                                        safeThis->tr("Address lookup completed."));
               safeThis->m_galleryModel->select();
@@ -1364,7 +1364,7 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
               return;
             safeThis->m_statusLabel->setText(safeThis->tr("Geocoding failed."));
             if (safeThis->m_geoProgressDlg)
-              safeThis->m_geoProgressDlg->close();
+              safeThis->m_geoProgressDlg->reset();
             safeThis->m_geoCancel.reset();
             QMessageBox::warning(safeThis, safeThis->tr("Geocoding Error"),
                                  errMsg);
@@ -1382,7 +1382,7 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
                     .arg(processed)
                     .arg(total));
             if (safeThis->m_geoProgressDlg)
-              safeThis->m_geoProgressDlg->close();
+              safeThis->m_geoProgressDlg->reset();
             safeThis->m_galleryModel->select();
             safeThis->m_geoCancel.reset();
           },
@@ -1642,7 +1642,7 @@ void MainWindow::uploadSelectedImages() {
 
   connect(m_uploader, &UploadManager::loginFailed, this,
           [this](const QString &msg) {
-            m_uploadProgressDlg->close();
+            m_uploadProgressDlg->reset();
             QMessageBox::warning(this, tr("Login Failed"), msg);
           });
 
@@ -1660,13 +1660,13 @@ void MainWindow::uploadSelectedImages() {
   connect(m_uploadProgressDlg, &QProgressDialog::canceled, m_uploader,
           &UploadManager::cancel);
   connect(m_uploader, &UploadManager::cancelled, this, [this]() {
-    m_uploadProgressDlg->close();
+    m_uploadProgressDlg->reset();
     m_statusLabel->setText(tr("Upload cancelled."));
   });
 
   connect(m_uploader, &UploadManager::allFinished, this, [this, files]() {
     m_uploadProgressDlg->setValue(files.size());
-    m_uploadProgressDlg->close();
+    m_uploadProgressDlg->reset();
     QMessageBox::information(this, tr("Upload"),
                              tr("Upload completed successfully."));
   });

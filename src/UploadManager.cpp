@@ -236,10 +236,16 @@ void UploadManager::onNetworkFinished(QNetworkReply *reply) {
 }
 
 void UploadManager::cancel() {
+  // Nothing in flight: do not report a cancellation.
+  if (m_state == IDLE && !m_currentReply && !m_isRefreshing &&
+      m_queue.isEmpty()) {
+    return;
+  }
   m_queue.clear();
   m_cancelled = true;
   if (m_currentReply) {
     m_currentReply->abort();
+    m_currentReply = nullptr;
   }
   m_state = IDLE;
   m_isRefreshing = false;
