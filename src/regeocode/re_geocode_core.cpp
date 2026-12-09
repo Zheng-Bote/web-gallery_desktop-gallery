@@ -35,6 +35,16 @@
 
 namespace regeocode {
 
+std::filesystem::path resolve_quota_path(const std::string &configured,
+                                         const std::filesystem::path &base_dir) {
+  if (configured.empty())
+    return base_dir / "quota_status.json";
+  const std::filesystem::path path{configured};
+  if (path.is_absolute())
+    return path;
+  return base_dir / configured;
+}
+
 namespace {
 // ... (Helper functions is_valid_language, language_from_country remain the
 // same) ...
@@ -189,6 +199,12 @@ void ReverseGeocoder::set_language_resolver(LanguageResolver resolver) {
   language_resolver_ = std::move(resolver);
 }
 
+void ReverseGeocoder::set_cancel_flag(CancelFlag flag) {
+  cancel_flag_ = flag;
+  if (http_client_)
+    http_client_->set_cancel_flag(flag);
+}
+
 void ReverseGeocoder::throttle(const ApiConfig &cfg) const {
   if (cfg.slowdown <= 0)
     return;
@@ -203,7 +219,23 @@ void ReverseGeocoder::throttle(const ApiConfig &cfg) const {
                : std::max(now, it->second + std::chrono::seconds(cfg.slowdown));
     last_request_[cfg.name] = slot;
   }
-  std::this_thread::sleep_until(slot);
+  if (!cancel_flag_) {
+    std::this_thread::sleep_until(slot);
+    return;
+  }
+  // Cancellable wait: sleep in steps of at most 100 ms and check the flag,
+  // so a cancellation ends the wait within 1 s.
+  while (true) {
+    if (cancel_flag_->load(std::memory_order_relaxed))
+      throw CancelledError("Lookup cancelled while waiting for the rate limit");
+    const auto remaining = slot - Clock::now();
+    if (remaining <= std::chrono::seconds(0))
+      break;
+    const auto wait = remaining > std::chrono::milliseconds(100)
+                          ? std::chrono::milliseconds(100)
+                          : remaining;
+    std::this_thread::sleep_for(wait);
+  }
 }
 
 // ... (Rest of file remains exactly same as before, reverse_geocode etc.) ...
@@ -334,6 +366,9 @@ nlohmann::json ReverseGeocoder::reverse_geocode_fallback(
       continue;
     try {
       return reverse_geocode_json(coords, clean_name, lang_override);
+    } catch (const CancelledError &) {
+      throw; // Cancellation ends the whole lookup; it is not a provider
+             // failure and must not be tried against the next provider.
     } catch (const std::exception &e) {
       std::cerr << "[Warning] API '" << clean_name << "' failed: " << e.what()
                 << ". Trying next provider...\n";

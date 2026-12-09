@@ -19,6 +19,7 @@
 #include <ctime>
 #include <fstream>
 #include <iomanip>
+#include <iostream>
 #include <sstream>
 
 namespace regeocode {
@@ -59,7 +60,16 @@ void QuotaManager::load() {
 
 void QuotaManager::save() {
   std::ofstream f(file_path_);
+  if (!f) {
+    std::cerr << "[Warning] QuotaManager: cannot open quota file for writing: "
+              << file_path_ << "\n";
+    return;
+  }
   f << state_.dump(4);
+  if (!f) {
+    std::cerr << "[Warning] QuotaManager: failed to write quota file: "
+              << file_path_ << "\n";
+  }
 }
 
 bool QuotaManager::try_consume(const std::string &api_name, long limit) {

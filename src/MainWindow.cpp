@@ -1,4 +1,6 @@
 
+#include <filesystem>
+
 #include <inicpp.h>
 /**
  * SPDX-FileComment: Main Application Logic
@@ -141,6 +143,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 }
 
 MainWindow::~MainWindow() {
+  // Cancel a running address lookup before waiting for the workers: the
+  // worker owns the cancel flag and only accesses this window via a QPointer,
+  // so it no longer touches the destroyed window afterwards.
+  if (m_geoCancel) {
+    m_geoCancel->store(true, std::memory_order_relaxed);
+  }
   if (m_activeIndexer) {
     m_activeIndexer->cancel();
   }
@@ -1063,6 +1071,11 @@ void MainWindow::openSettingsDialog() {
 }
 
 void MainWindow::startGeoNamesLookup() {
+  // Only one lookup at a time: m_geoCancel is set while a lookup runs.
+  if (m_geoCancel) {
+    m_statusLabel->setText(tr("A lookup is already running."));
+    return;
+  }
   QList<QString> files = getSelectedFilePaths();
   if (files.isEmpty())
     return;
@@ -1167,17 +1180,54 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
 
   const std::string ini_content = iniContent.toStdString();
 
-  (void)QtConcurrent::run([this, batchFiles = std::move(batchFiles),
+  // Cancellation (AC-3..AC-5): the worker owns a copy of the flag and only
+  // accesses this window through a QPointer.
+  m_geoCancel = std::make_shared<std::atomic<bool>>(false);
+  const regeocode::CancelFlag cancelFlag = m_geoCancel;
+
+  // Progress dialog with a Cancel button (AC-4); remove a stale one.
+  if (m_geoProgressDlg) {
+    m_geoProgressDlg->close();
+    delete m_geoProgressDlg.data();
+  }
+  m_geoProgressDlg = new QProgressDialog(tr("Geocoding..."), tr("Cancel"), 0,
+                                         batchFiles.size(), this);
+  m_geoProgressDlg->setWindowModality(Qt::WindowModal);
+  m_geoProgressDlg->setMinimumDuration(0);
+  m_geoProgressDlg->setValue(0);
+  connect(m_geoProgressDlg, &QProgressDialog::canceled, this, [this]() {
+    if (m_geoCancel)
+      m_geoCancel->store(true, std::memory_order_relaxed);
+  });
+
+  QPointer<MainWindow> safeThis(this);
+  (void)QtConcurrent::run([safeThis, cancelFlag,
+                           batchFiles = std::move(batchFiles),
                            ini_content]() {
+    bool cancelled = false;
+    const int total = batchFiles.size();
+    int processed = 0;
     try {
       auto adapters = regeocode::create_adapters();
 
       auto config_result = regeocode::ConfigLoader::parse(ini_content);
 
+      // Quota file location (AC-1, AC-2): resolve empty and relative paths
+      // against the application data directory; absolute paths stay as they
+      // are. Create the directory before the geocoder is built.
+      const std::string base_dir =
+          QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+              .toStdString();
+      const std::filesystem::path quota_path =
+          regeocode::resolve_quota_path(config_result.quota_file_path,
+                                        base_dir);
+      QDir().mkpath(QString::fromStdString(quota_path.parent_path().string()));
+
       auto client = std::make_unique<regeocode::HttpClient>();
       regeocode::ReverseGeocoder geocoder(
           config_result.apis, std::move(adapters), std::move(client),
-          config_result.quota_file_path);
+          quota_path.string());
+      geocoder.set_cancel_flag(cancelFlag);
       geocoder.set_language_resolver([](const std::string &countryCode) {
         return GeoMetadata::localLanguage(QString::fromStdString(countryCode))
             .toStdString();
@@ -1208,10 +1258,12 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
         priority_list.push_back("nominatim");
       }
 
-      const int total = batchFiles.size();
-      int processed = 0;
-
       for (const QString &path : batchFiles) {
+        // Stop before the next file once cancellation was requested.
+        if (cancelFlag->load(std::memory_order_relaxed)) {
+          cancelled = true;
+          break;
+        }
         ++processed;
         Photo p(path);
         QPointF gps = p.getGpsLatLon();
@@ -1235,6 +1287,8 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
               timezone =
                   QString::fromStdString(resObjTz.value("timezone_id", ""));
             }
+          } catch (const regeocode::CancelledError &) {
+            throw; // Cancellation must not be swallowed here.
           } catch (const std::exception &) {
             // Optional timezone API might not be configured or exceeded quota
           }
@@ -1250,36 +1304,78 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
                        << QFileInfo(path).fileName();
             }
           }
+        } catch (const regeocode::CancelledError &) {
+          // lookup-robustness AC-3/AC-4: cancellation ends the batch; it is
+          // not reported as an error and no further file is processed.
+          cancelled = true;
+          break;
         } catch (const std::exception &e) {
           qWarning() << "Regeocode error for" << path << ":" << e.what();
         }
 
         QMetaObject::invokeMethod(
-            this,
-            [this, processed, total]() {
-              m_statusLabel->setText(
-                  tr("Geocoding %1 / %2...").arg(processed).arg(total));
+            safeThis,
+            [safeThis, processed, total]() {
+              if (!safeThis)
+                return;
+              safeThis->m_statusLabel->setText(safeThis->tr(
+                  "Geocoding %1 / %2...").arg(processed).arg(total));
+              if (safeThis->m_geoProgressDlg)
+                safeThis->m_geoProgressDlg->setValue(processed);
             },
             Qt::QueuedConnection);
       }
 
-      QMetaObject::invokeMethod(
-          this,
-          [this]() {
-            m_statusLabel->setText(tr("Lookup finished."));
-            QMessageBox::information(this, tr("Finished"),
-                                     tr("Address lookup completed."));
-            m_galleryModel->select();
-          },
-          Qt::QueuedConnection);
+      if (!cancelled) {
+        QMetaObject::invokeMethod(
+            safeThis,
+            [safeThis]() {
+              if (!safeThis)
+                return;
+              safeThis->m_statusLabel->setText(
+                  safeThis->tr("Lookup finished."));
+              QMessageBox::information(safeThis, safeThis->tr("Finished"),
+                                       safeThis->tr("Address lookup completed."));
+              if (safeThis->m_geoProgressDlg)
+                safeThis->m_geoProgressDlg->close();
+              safeThis->m_galleryModel->select();
+              safeThis->m_geoCancel.reset();
+            },
+            Qt::QueuedConnection);
+      }
+    } catch (const regeocode::CancelledError &) {
+      cancelled = true;
     } catch (const std::exception &e) {
       const QString errMsg = QString::fromStdString(e.what());
       qWarning() << "Regeocode-Fehler:" << errMsg;
       QMetaObject::invokeMethod(
-          this,
-          [this, errMsg]() {
-            m_statusLabel->setText(tr("Geocoding failed."));
-            QMessageBox::warning(this, tr("Geocoding Error"), errMsg);
+          safeThis,
+          [safeThis, errMsg]() {
+            if (!safeThis)
+              return;
+            safeThis->m_statusLabel->setText(safeThis->tr("Geocoding failed."));
+            if (safeThis->m_geoProgressDlg)
+              safeThis->m_geoProgressDlg->close();
+            safeThis->m_geoCancel.reset();
+            QMessageBox::warning(safeThis, safeThis->tr("Geocoding Error"),
+                                 errMsg);
+          },
+          Qt::QueuedConnection);
+    }
+    if (cancelled) {
+      QMetaObject::invokeMethod(
+          safeThis,
+          [safeThis, processed, total]() {
+            if (!safeThis)
+              return;
+            safeThis->m_statusLabel->setText(
+                safeThis->tr("Lookup cancelled (%1 of %2 images processed).")
+                    .arg(processed)
+                    .arg(total));
+            if (safeThis->m_geoProgressDlg)
+              safeThis->m_geoProgressDlg->close();
+            safeThis->m_galleryModel->select();
+            safeThis->m_geoCancel.reset();
           },
           Qt::QueuedConnection);
     }
@@ -1549,10 +1645,15 @@ void MainWindow::uploadSelectedImages() {
                     .arg(total)
                     .arg(percent));
             m_uploadProgressDlg->setValue(current - 1);
-            if (m_uploadProgressDlg->wasCanceled()) {
-              // Todo: Cancel logic
-            }
           });
+
+  // Cancel aborts the running request (login or upload) and stops the queue.
+  connect(m_uploadProgressDlg, &QProgressDialog::canceled, m_uploader,
+          &UploadManager::cancel);
+  connect(m_uploader, &UploadManager::cancelled, this, [this]() {
+    m_uploadProgressDlg->close();
+    m_statusLabel->setText(tr("Upload cancelled."));
+  });
 
   connect(m_uploader, &UploadManager::allFinished, this, [this, files]() {
     m_uploadProgressDlg->setValue(files.size());
