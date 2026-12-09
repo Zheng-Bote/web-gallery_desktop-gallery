@@ -1,6 +1,4 @@
 
-#include <filesystem>
-
 #include <inicpp.h>
 /**
  * SPDX-FileComment: Main Application Logic
@@ -34,6 +32,8 @@
 #include "regeocode/re_geocode_core.hpp"
 #include "rz_config.hpp"
 #include "rz_photo.hpp"
+
+#include <filesystem>
 
 #include <QApplication>
 #include <QClipboard>
@@ -1079,6 +1079,9 @@ void MainWindow::startGeoNamesLookup() {
   QList<QString> files = getSelectedFilePaths();
   if (files.isEmpty())
     return;
+  // AC-6: claim the lookup slot before any dialog or worker starts, so a
+  // second lookup cannot begin while this one is still preparing.
+  m_geoCancel = std::make_shared<std::atomic<bool>>(false);
   m_geoLookupQueue.clear();
   for (const QString &f : files)
     m_geoLookupQueue.enqueue(f);
@@ -1099,6 +1102,7 @@ void MainWindow::startGeoNamesLookup() {
     if (!GeocodingConfigDialog::askPassword(this, m_regeocodeConfigPath,
                                             password)) {
       m_geoLookupQueue.clear();
+      m_geoCancel.reset();
       m_statusLabel->setText(tr("Lookup cancelled."));
       return;
     }
@@ -1114,6 +1118,7 @@ void MainWindow::startGeoNamesLookup() {
                       std::expected<QByteArray, EncryptedConfig::Error> result) {
       if (!result) {
         m_geoLookupQueue.clear();
+        m_geoCancel.reset();
         m_statusLabel->setText(tr("Geocoding failed."));
         QMessageBox::warning(this, tr("Geocoding Error"),
                              GeocodingConfigDialog::errorText(result.error()));
@@ -1145,6 +1150,7 @@ void MainWindow::startGeoNamesLookup() {
     }
   }
   m_geoLookupQueue.clear();
+  m_geoCancel.reset();
   if (msgBox.clickedButton() == configBtn)
     showGeocodingConfigDialog();
 }
@@ -1167,6 +1173,7 @@ void MainWindow::showGeocodingConfigDialog() {
 void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
   if (m_geoLookupQueue.isEmpty()) {
     m_statusLabel->setText(tr("Lookup finished."));
+    m_geoCancel.reset();
     QMessageBox::information(this, tr("Finished"),
                              tr("Address lookup completed."));
     m_galleryModel->select();
@@ -1181,8 +1188,10 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
   const std::string ini_content = iniContent.toStdString();
 
   // Cancellation (AC-3..AC-5): the worker owns a copy of the flag and only
-  // accesses this window through a QPointer.
-  m_geoCancel = std::make_shared<std::atomic<bool>>(false);
+  // accesses this window through a QPointer. startGeoNamesLookup() already
+  // claims the flag; reuse it in that case.
+  if (!m_geoCancel)
+    m_geoCancel = std::make_shared<std::atomic<bool>>(false);
   const regeocode::CancelFlag cancelFlag = m_geoCancel;
 
   // Progress dialog with a Cancel button (AC-4); remove a stale one.
@@ -1334,10 +1343,10 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
                 return;
               safeThis->m_statusLabel->setText(
                   safeThis->tr("Lookup finished."));
-              QMessageBox::information(safeThis, safeThis->tr("Finished"),
-                                       safeThis->tr("Address lookup completed."));
               if (safeThis->m_geoProgressDlg)
                 safeThis->m_geoProgressDlg->close();
+              QMessageBox::information(safeThis, safeThis->tr("Finished"),
+                                       safeThis->tr("Address lookup completed."));
               safeThis->m_galleryModel->select();
               safeThis->m_geoCancel.reset();
             },
