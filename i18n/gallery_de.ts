@@ -856,6 +856,12 @@ Skipped %2 files:
         <source>Restore finished.</source>
         <translation>Wiederherstellung abgeschlossen.</translation>
     </message>
+    <message>
+        <location filename="../src/MainWindow.cpp" line="2220"/>
+        <location filename="../src/MainWindow.cpp" line="2274"/>
+        <source>HEIF plugin missing</source>
+        <translation>HEIF-Plugin fehlt</translation>
+    </message>
 </context>
 <context>
     <name>GeocodingConfigDialog</name>
@@ -1228,6 +1234,16 @@ Skipped %2 files:
         <translation>AVIF Export</translation>
     </message>
     <message>
+        <location filename="../src/picture_widget.cpp" line="737"/>
+        <source>Rotate</source>
+        <translation>Drehen</translation>
+    </message>
+    <message>
+        <location filename="../src/picture_widget.cpp" line="738"/>
+        <source>Rotation is disabled for HEIC/HEIF files. The image file is not modified.</source>
+        <translation>Die Drehung ist für HEIC/HEIF-Dateien deaktiviert. Die Bilddatei wird nicht verändert.</translation>
+    </message>
+    <message>
         <location filename="../src/picture_widget.cpp" line="740"/>
         <location filename="../src/picture_widget.cpp" line="796"/>
         <location filename="../src/picture_widget.cpp" line="800"/>
@@ -1250,6 +1266,23 @@ Skipped %2 files:
         <location filename="../src/picture_widget.cpp" line="801"/>
         <source>Unknown error occurred while saving.</source>
         <translation>Unbekannter Fehler beim Speichern aufgetreten.</translation>
+    </message>
+    <message>
+        <location filename="../src/picture_widget.cpp" line="97"/>
+        <location filename="../src/picture_widget.cpp" line="736"/>
+        <location filename="../src/picture_widget.cpp" line="771"/>
+        <location filename="../src/picture_widget.cpp" line="797"/>
+        <location filename="../src/picture_widget.cpp" line="832"/>
+        <source>HEIF plugin missing</source>
+        <translation>HEIF-Plugin fehlt</translation>
+    </message>
+    <message>
+        <location filename="../src/picture_widget.cpp" line="736"/>
+        <location filename="../src/picture_widget.cpp" line="771"/>
+        <location filename="../src/picture_widget.cpp" line="797"/>
+        <location filename="../src/picture_widget.cpp" line="832"/>
+        <source>Export</source>
+        <translation>Exportieren</translation>
     </message>
 </context>
 <context>
@@ -1301,6 +1334,14 @@ Skipped %2 files:
     <message>
         <source>Restore the selected backup? The metadata of the affected files is replaced.</source>
         <translation>Ausgewählte Sicherung wiederherstellen? Die Metadaten der betroffenen Dateien werden ersetzt.</translation>
+    </message>
+</context>
+<context>
+    <name>ThumbnailDelegate</name>
+    <message>
+        <location filename="../src/ThumbnailDelegate.cpp" line="143"/>
+        <source>HEIF plugin missing</source>
+        <translation>HEIF-Plugin fehlt</translation>
     </message>
 </context>
 </TS>

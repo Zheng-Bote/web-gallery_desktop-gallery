@@ -61,7 +61,10 @@ public:
   /**
    * @brief Thread-safe. Write NNNNNN.exv with the Exif, IPTC and XMP blocks
    * of @p path and append {"file": path, "exv": "NNNNNN.exv"} to the manifest.
-   * @return false when the .exv file or the manifest entry cannot be written.
+   * For formats written to a sidecar (HEIC/HEIF) the sidecar is copied as
+   * NNNNNN.xmp and the entry is {"file": path, "sidecar": "NNNNNN.xmp"}, or
+   * {"file": path, "sidecar": null} when no sidecar exists.
+   * @return false when the backup file or the manifest entry cannot be written.
    */
   bool backupMetadata(const QString &path);
 
@@ -101,8 +104,10 @@ public:
    * @brief Restore one operation in reverse order.
    *
    * Metadata entries set the Exif, IPTC and XMP blocks from the .exv file.
+   * Sidecar entries copy the stored sidecar back or delete a sidecar that did
+   * not exist before the operation.
    * Rename entries rename newPath back to renamedFrom when newPath exists and
-   * renamedFrom does not.
+   * renamedFrom does not, taking an existing sidecar along.
    */
   static RestoreResult restore(const QString &backupDir);
 

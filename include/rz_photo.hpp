@@ -24,8 +24,10 @@
 #include <QString>
 #include <QStringList>
 #include <exiv2/exiv2.hpp>
+#include <memory>
 #include <tuple>
 
+#include "ImageFormats.hpp"
 #include "rz_metadata.hpp"
 
 struct ImageConvertStruct {
@@ -39,6 +41,64 @@ struct ImageConvertStruct {
 };
 
 /**
+ * @class MetadataHandle
+ * @brief Metadata access for one image, with XMP sidecar overlay and write.
+ *
+ * Opens the image read-only. For sidecar formats an existing
+ * <image>.<extension>.xmp is merged over the embedded metadata on open; save()
+ * writes the metadata to that sidecar and never touches the image file.
+ */
+class MetadataHandle {
+public:
+  /**
+   * @brief Open the image (read) and, for sidecar formats, the sidecar if it
+   * exists; overlays its XMP onto the image's XMP and, via
+   * Exiv2::copyXmpToExif / copyXmpToIptc, onto Exif and IPTC.
+   */
+  static std::unique_ptr<MetadataHandle> open(const QString &path);
+
+  ~MetadataHandle();
+  MetadataHandle(const MetadataHandle &) = delete;
+  MetadataHandle &operator=(const MetadataHandle &) = delete;
+
+  Exiv2::ExifData &exifData();
+  Exiv2::IptcData &iptcData();
+  Exiv2::XmpData &xmpData();
+
+  /**
+   * @brief InFile: image->writeMetadata(). Sidecar: write only the entries
+   * changed since open() as XMP (changed/new Exif and IPTC first, XMP changes
+   * last) atomically to the sidecar; the image file is never opened for
+   * writing. None: throws.
+   */
+  void save();
+
+private:
+  MetadataHandle(const QString &path, ImageFormats::MetadataWrite mode,
+                 std::unique_ptr<Exiv2::Image> image);
+
+  QString m_path;
+  ImageFormats::MetadataWrite m_mode;
+  std::unique_ptr<Exiv2::Image> m_image;
+
+  // Snapshots taken by open(): the metadata state the user started from and,
+  // for sidecar formats, the XMP the sidecar contained then.
+  Exiv2::ExifData m_exifSnapshot;
+  Exiv2::IptcData m_iptcSnapshot;
+  Exiv2::XmpData m_xmpSnapshot;
+  Exiv2::XmpData m_sidecarXmp;
+};
+
+/**
+ * @brief Plain display text of an XMP value.
+ *
+ * For a LangAlt value (for example Xmp.dc.rights) returns the x-default entry,
+ * otherwise the first entry, otherwise the value's toString(). The result never
+ * contains the "lang=..." qualifier.
+ */
+QString xmpDisplayText(const Exiv2::Xmpdatum &value);
+
+/**
  * @class Photo
  * @brief Main class for image manipulation and metadata handling.
  *
@@ -47,13 +107,6 @@ struct ImageConvertStruct {
  */
 class Photo {
 public:
-  // --- CENTRAL DEFINITIONS ---
-  inline static const QStringList allSupportedTypes = {
-      "jpg", "jpeg", "png", "webp", "tiff", "tif", "bmp"};
-
-  inline static const QStringList metaSupportedTypes = {"jpg",  "jpeg", "png",
-                                                        "webp", "tiff", "tif"};
-
   Photo();
   explicit Photo(const QString &imageInput);
   ~Photo();

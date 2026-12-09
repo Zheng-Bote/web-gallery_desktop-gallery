@@ -16,10 +16,13 @@
  * @license MIT License
  */
 #include "ThumbnailDelegate.hpp"
+#include "ImageFormats.hpp"
+
 #include <QAbstractItemModel>
 #include <QApplication>
 #include <QDebug>
 #include <QFileInfo>
+#include <QIcon>
 #include <QImage>
 #include <QImageReader>
 #include <QPainter>
@@ -86,6 +89,7 @@ void ThumbnailDelegate::paint(QPainter *painter,
       QThreadPool::globalInstance()->start(
           [filePath, cacheKey, safeViewport, safeSelf]() {
             QImage img;
+            bool decodeMissing = false;
             QFileInfo fi(filePath);
             if (fi.exists()) {
               QImageReader reader(filePath);
@@ -103,13 +107,46 @@ void ThumbnailDelegate::paint(QPainter *painter,
 
                 img = reader.read();
               }
+              if (img.isNull() && !ImageFormats::canDecode(filePath))
+                decodeMissing = true;
             }
 
             QMetaObject::invokeMethod(
                 qApp,
-                [safeViewport, safeSelf, cacheKey, img = std::move(img)]() {
+                [safeViewport, safeSelf, cacheKey, decodeMissing,
+                 img = std::move(img)]() {
                   if (safeSelf) {
                     safeSelf->m_loadingCacheKeys.remove(cacheKey);
+                  }
+                  if (decodeMissing) {
+                    // image-formats-heic AC-3: no decoder for this file (for
+                    // example HEIC without the HEIF plugin). Cache a
+                    // placeholder with the hint instead of "Loading..." forever.
+                    QPixmap placeholder(300, 300);
+                    placeholder.fill(Qt::transparent);
+                    QPainter placeholderPainter(&placeholder);
+                    placeholderPainter.setPen(Qt::lightGray);
+                    placeholderPainter.drawRect(
+                        placeholder.rect().adjusted(4, 4, -4, -4));
+                    const QIcon icon(QStringLiteral(
+                        ":/resources/img/icons8-image-file-50.png"));
+                    icon.paint(&placeholderPainter, QRect(126, 60, 48, 48),
+                               Qt::AlignCenter, QIcon::Disabled);
+                    QFont font = placeholderPainter.font();
+                    font.setPointSize(12);
+                    placeholderPainter.setFont(font);
+                    placeholderPainter.setPen(Qt::gray);
+                    placeholderPainter.drawText(
+                        placeholder.rect().adjusted(10, 120, -10, 0),
+                        Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap,
+                        QCoreApplication::translate("ThumbnailDelegate",
+                                                    "HEIF plugin missing"));
+                    placeholderPainter.end();
+                    QPixmapCache::insert(cacheKey, placeholder);
+                    if (safeViewport) {
+                      safeViewport->update();
+                    }
+                    return;
                   }
                   if (!img.isNull()) {
                     QPixmap pm = QPixmap::fromImage(img);

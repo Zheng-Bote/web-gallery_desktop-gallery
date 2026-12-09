@@ -28,6 +28,7 @@ add_executable(
   test_upload_cancel.cpp
   ${CMAKE_SOURCE_DIR}/include/UploadManager.hpp
   ${CMAKE_SOURCE_DIR}/src/UploadManager.cpp
+  ${CMAKE_SOURCE_DIR}/src/ImageFormats.cpp
   ${CMAKE_SOURCE_DIR}/src/rz_photo.cpp)
 target_link_libraries(
   test_upload_cancel
@@ -62,7 +63,9 @@ add_test(NAME test_gallery_model COMMAND test_gallery_model)
 add_executable(
   test_image_indexer
   test_image_indexer.cpp
+  ${CMAKE_SOURCE_DIR}/include/ImageFormats.hpp
   ${CMAKE_SOURCE_DIR}/include/ImageIndexer.hpp
+  ${CMAKE_SOURCE_DIR}/src/ImageFormats.cpp
   ${CMAKE_SOURCE_DIR}/src/ImageIndexer.cpp
   ${CMAKE_SOURCE_DIR}/src/rz_photo.cpp
   ${CMAKE_SOURCE_DIR}/src/DatabaseManager.cpp)
@@ -75,15 +78,54 @@ target_link_libraries(
           Qt6::Widgets
           Exiv2::exiv2lib
           Magick++::Magick++)
+target_compile_definitions(
+  test_image_indexer PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 add_test(NAME test_image_indexer COMMAND test_image_indexer)
+
+# --- image-formats-heic AC-1: shared format definition ---
+add_executable(
+  test_image_formats
+  test_image_formats.cpp
+  ${CMAKE_SOURCE_DIR}/include/ImageFormats.hpp
+  ${CMAKE_SOURCE_DIR}/src/ImageFormats.cpp)
+target_link_libraries(
+  test_image_formats
+  PRIVATE Qt6::Test
+          Qt6::Core
+          Qt6::Gui)
+add_test(NAME test_image_formats COMMAND test_image_formats)
+
+# --- image-formats-heic AC-4, AC-5, AC-7, AC-9: metadata handle with sidecar.
+# The tests copy tests/data/sample.heic into a QTemporaryDir. ---
+add_executable(
+  test_metadata_handle
+  test_metadata_handle.cpp
+  ${CMAKE_SOURCE_DIR}/include/ImageFormats.hpp
+  ${CMAKE_SOURCE_DIR}/include/rz_photo.hpp
+  ${CMAKE_SOURCE_DIR}/src/ImageFormats.cpp
+  ${CMAKE_SOURCE_DIR}/src/rz_photo.cpp)
+target_link_libraries(
+  test_metadata_handle
+  PRIVATE Qt6::Test
+          Qt6::Core
+          Qt6::Gui
+          Exiv2::exiv2lib
+          Magick++::Magick++)
+target_compile_definitions(
+  test_metadata_handle PRIVATE
+  TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+add_test(NAME test_metadata_handle COMMAND test_metadata_handle)
 
 # --- folder-watch-and-metadata-backup AC-7, AC-8, AC-9, AC-10: backup
 # failure handling, round trip, restore of renames and missing files, pruning.
+# image-formats-heic AC-8 adds the sidecar backup (HEIC fixture under data/).
 # The dialog and the responsiveness (AC-11) are checked manually. ---
 add_executable(
   test_metadata_backup
   test_metadata_backup.cpp
+  ${CMAKE_SOURCE_DIR}/include/ImageFormats.hpp
   ${CMAKE_SOURCE_DIR}/include/MetadataBackup.hpp
+  ${CMAKE_SOURCE_DIR}/src/ImageFormats.cpp
   ${CMAKE_SOURCE_DIR}/src/MetadataBackup.cpp)
 target_link_libraries(
   test_metadata_backup
@@ -91,4 +133,7 @@ target_link_libraries(
           Qt6::Core
           Qt6::Gui
           Exiv2::exiv2lib)
+target_compile_definitions(
+  test_metadata_backup PRIVATE
+  TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 add_test(NAME test_metadata_backup COMMAND test_metadata_backup)

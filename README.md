@@ -80,7 +80,32 @@ Beyond viewing images, it serves as a comprehensive **Metadata Editor** and **Wo
 - **Smart Synchronization:** Automatically syncs metadata between standards (e.g., changing EXIF Copyright updates IPTC and XMP fields instantly).
 - **Bulk Operations:** Write default metadata (Copyright, Author) to multiple selected images at once.
 - **Smart Rename:** Bulk rename files based on their creation timestamp.
-- **Backup & Restore:** Before address lookup, default metadata writes and timestamp renaming, every affected file's Exif, IPTC and XMP data is saved as an Exiv2 `.exv` file under `<AppDataLocation>/backups` (one folder per operation with a `manifest.jsonl`; the 20 newest are kept). A failed backup skips that file unchanged. **Metadata > Restore Backup...** lists the stored operations and restores one as a whole, including old file names, without blocking the window.
+- **Backup & Restore:** Before address lookup, default metadata writes and timestamp renaming, every affected file's Exif, IPTC and XMP data is saved as an Exiv2 `.exv` file under `<AppDataLocation>/backups` (one folder per operation with a `manifest.jsonl`; the 20 newest are kept). For HEIC/HEIF the XMP sidecar is saved instead (or its absence recorded); a restore writes the stored sidecar back or removes a sidecar that the operation created. A failed backup skips that file unchanged. **Metadata > Restore Backup...** lists the stored operations and restores one as a whole, including old file names, without blocking the window.
+
+### 🖼️ Image Formats
+
+- **Read:** `JPEG` (`.jpg`, `.jpeg`), `PNG` (`.png`), `TIFF` (`.tif`, `.tiff`),
+  `BMP` (`.bmp`) and `HEIC/HEIF` (`.heic`, `.heif`), in lower, upper or mixed
+  case.
+- **WebP:** no longer read or indexed; WebP stays an export target. Existing
+  WebP rows disappear from the cache on the next scan.
+- **HEIC/HEIF metadata** is read with Exiv2. Address lookup, default metadata
+  and edits in the detail view are written to the XMP sidecar
+  `IMG_1234.heic.xmp` next to the image; the HEIC/HEIF file itself is never
+  written. Values from the sidecar override the embedded values in the gallery,
+  the detail view and the map. Because the image file stays untouched, an
+  embedded value can be overridden through the sidecar but not removed.
+  Rotation is disabled for HEIC/HEIF because it would re-encode the file.
+- **HEIC/HEIF display** uses the Qt image plugin for pixels. On macOS the Qt
+  Image Formats plugin `qmacheif` is used and bundled by `macdeployqt`. On
+  Linux and Windows install `qt6-heic-image-plugin` or `kimageformats` with the
+  HEIF plugin, or build
+  [qt-heic-image-plugin](https://github.com/novomesk/qt-heic-image-plugin) with
+  libheif; the plugin and libheif are LGPL, and libde265 (which decodes HEVC) is
+  LGPL-3.0. Without the plugin the gallery
+  still indexes HEIC/HEIF files and shows their metadata, but thumbnails and
+  the detail view show a `HEIF plugin missing` placeholder and exports skip
+  those files.
 
 ### ☁️ Export & Cloud
 
@@ -126,6 +151,7 @@ To build this project, you need the following dependencies installed:
 - **Exiv2** (Library for EXIF/IPTC/XMP image metadata)
 - **Magick++** (ImageMagick 7 / 6 C++ library for AVIF encoding fallback)
 - **libcurl** (HTTP client for reverse geocoding adapters)
+- **HEIC/HEIF decoding** (optional runtime plugin, see *Image Formats* above): on macOS the Qt Image Formats plugin `qmacheif`; on Linux and Windows `qt6-heic-image-plugin` or `kimageformats` with the HEIF plugin (LGPL)
 
 ## Project Structure
 

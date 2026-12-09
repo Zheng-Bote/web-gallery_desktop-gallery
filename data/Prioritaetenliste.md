@@ -68,7 +68,7 @@
   - **Umgesetzt:** Sprache des lokalen Lookups und `Xmp.photoshop.Continent` kommen aus der mitgelieferten GeoNames-Datei `countryInfo.txt`.
   - **Abgleich `reverse-geocoder` (Rust):** erledigt mit reverse-geocoder PR #2 (2026-12-09); beide Tools schreiben wieder dieselben Werte für Kontinent und lokale Sprache.
 
-- [ ] **3.4 Eingelesene Bildformate: JPG/JPEG, PNG, TIFF, BMP, HEIC/HEIF**
+- [x] **3.4 Eingelesene Bildformate: JPG/JPEG, PNG, TIFF, BMP, HEIC/HEIF**
   - **Ziel:** Die Galerie liest genau diese Formate ein: `*.jpg`, `*.jpeg`, `*.png`, `*.tif`, `*.tiff`, `*.bmp`, `*.heic`, `*.heif`, unabhängig von Groß-/Kleinschreibung.
   - **Stand:** Der `ImageIndexer` liest heute `jpg`, `jpeg`, `png`, `webp`, `tiff` und `bmp` (nur klein oder ganz groß geschrieben); `*.tif` und HEIC/HEIF fehlen. Weitere Formatlisten stehen in `Photo::allSupportedTypes` und `Photo::metaSupportedTypes` (`include/rz_photo.hpp`) und in `PictureWidget::validMetaImageTypes` (`include/picture_widget.h`); alle enthalten noch `webp`, keine enthält HEIC/HEIF.
   - **Maßnahme:** Alle Formatlisten auf eine gemeinsame Definition zurückführen und anpassen, dabei Lesen und Schreiben von Metadaten getrennt angeben; WebP wird nicht mehr eingelesen (der WebP-Export bleibt). Bereits indizierte WebP-Einträge beim nächsten Scan aus dem Cache entfernen.

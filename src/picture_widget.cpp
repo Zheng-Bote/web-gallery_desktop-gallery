@@ -26,6 +26,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMessageBox>
+#include <QPointer>
 
 #include <QPointF>
 #include <QWebEngineView>
@@ -77,16 +78,35 @@ void PictureWidget::setImage(QString pathToFile) {
 
   picture = QPixmap(pathToImage);
 
-  QString pictureData = fileInfo.fileName() + " \n(" +
-                        QString::number(picture.width()) + "x" +
-                        QString::number(picture.height()) + " " +
-                        QString::number(fileInfo.size() / 1024) + " KiB)";
+  // image-formats-heic AC-3: no decoder for this file (for example HEIC
+  // without the HEIF plugin). The metadata tables still load below.
+  const bool decodeMissing =
+      picture.isNull() && !ImageFormats::canDecode(pathToImage);
+
+  QString pictureData;
+  if (decodeMissing) {
+    // No decoder, so there is no WxH to show.
+    pictureData = fileInfo.fileName();
+  } else {
+    pictureData = fileInfo.fileName() + " \n(" +
+                  QString::number(picture.width()) + "x" +
+                  QString::number(picture.height()) + " " +
+                  QString::number(fileInfo.size() / 1024) + " KiB)";
+  }
   ui->filename_label->setText(pictureData);
   ui->filename_label->setToolTip(pathToFile);
 
-  ui->picture_label->setPixmap(picture.scaled(ui->picture_label->size(),
-                                              Qt::KeepAspectRatio,
-                                              Qt::SmoothTransformation));
+  if (decodeMissing) {
+    ui->picture_label->setText(
+        QStringLiteral("<div style='text-align:center;'>"
+                       "<img src=':/resources/img/icons8-image-file-50.png'/>"
+                       "<br/>%1</div>")
+            .arg(tr("HEIF plugin missing").toHtmlEscaped()));
+  } else {
+    ui->picture_label->setPixmap(picture.scaled(ui->picture_label->size(),
+                                                Qt::KeepAspectRatio,
+                                                Qt::SmoothTransformation));
+  }
 
   loadMetadataAsync();
 
@@ -200,12 +220,7 @@ void PictureWidget::resizePicture() {
 }
 
 bool PictureWidget::checkValidMetaImg() {
-  Photo photo(pathToImage);
-  const QString photoExtension = photo.getSuffix().toLower();
-
-  // Hinweis: Wir nutzen hier die statische Liste aus Photo
-  return Photo::metaSupportedTypes.contains(photoExtension,
-                                            Qt::CaseInsensitive);
+  return ImageFormats::hasMetadataRead(pathToImage);
 }
 
 void PictureWidget::disableMetaTabs(int tab) {
@@ -274,34 +289,32 @@ void PictureWidget::loadMetadataAsync() {
   ui->tabWidget->setTabVisible(3, true);
 
   const QString targetPath = pathToImage;
+  QPointer<PictureWidget> safeThis(this);
 
-  (void)QtConcurrent::run([this, targetPath]() {
+  (void)QtConcurrent::run([safeThis, targetPath]() {
     QVector<QPair<QString, QString>> exifEntries;
     QVector<QPair<QString, QString>> iptcEntries;
     QVector<QPair<QString, QString>> xmpEntries;
 
     try {
-      auto image =
-          Exiv2::ImageFactory::open(targetPath.toUtf8().toStdString());
-      if (image) {
-        image->readMetadata();
-
-        const Exiv2::ExifData &exifData = image->exifData();
+      auto handle = MetadataHandle::open(targetPath);
+      if (handle) {
+        const Exiv2::ExifData &exifData = handle->exifData();
         for (auto md = exifData.begin(); md != exifData.end(); ++md) {
           exifEntries.append({QString::fromStdString(md->key()),
                               QString::fromStdString(md->value().toString())});
         }
 
-        const Exiv2::IptcData &iptcData = image->iptcData();
+        const Exiv2::IptcData &iptcData = handle->iptcData();
         for (auto md = iptcData.begin(); md != iptcData.end(); ++md) {
           iptcEntries.append({QString::fromStdString(md->key()),
                               QString::fromStdString(md->value().toString())});
         }
 
-        const Exiv2::XmpData &xmpData = image->xmpData();
+        const Exiv2::XmpData &xmpData = handle->xmpData();
         for (auto md = xmpData.begin(); md != xmpData.end(); ++md) {
           xmpEntries.append({QString::fromStdString(md->key()),
-                             QString::fromStdString(md->value().toString())});
+                             xmpDisplayText(*md)});
         }
       }
     } catch (const Exiv2::Error &e) {
@@ -312,18 +325,21 @@ void PictureWidget::loadMetadataAsync() {
     }
 
     QMetaObject::invokeMethod(
-        this,
-        [this, targetPath, exifEntries = std::move(exifEntries),
+        QCoreApplication::instance(),
+        [safeThis, targetPath, exifEntries = std::move(exifEntries),
          iptcEntries = std::move(iptcEntries),
          xmpEntries = std::move(xmpEntries)]() {
-          if (pathToImage != targetPath)
+          if (!safeThis || safeThis->pathToImage != targetPath)
             return;
-          populateMetaTable(ui->exifTableWidget, "EXIF", exifEntries,
-                            RzMetadata::exifTagDescriptions, false);
-          populateMetaTable(ui->iptcTableWidget, "IPTC", iptcEntries,
-                            RzMetadata::iptcTagDescriptions, false);
-          populateMetaTable(ui->xmpTableWidget, "XMP", xmpEntries,
-                            RzMetadata::xmpTagDescriptions, true);
+          safeThis->populateMetaTable(safeThis->ui->exifTableWidget, "EXIF",
+                                      exifEntries,
+                                      RzMetadata::exifTagDescriptions, false);
+          safeThis->populateMetaTable(safeThis->ui->iptcTableWidget, "IPTC",
+                                      iptcEntries,
+                                      RzMetadata::iptcTagDescriptions, false);
+          safeThis->populateMetaTable(safeThis->ui->xmpTableWidget, "XMP",
+                                      xmpEntries,
+                                      RzMetadata::xmpTagDescriptions, true);
         },
         Qt::QueuedConnection);
   });
@@ -338,10 +354,8 @@ const void PictureWidget::readSrcExif() {
   const QString targetPath = pathToImage;
   QVector<QPair<QString, QString>> exifEntries;
   try {
-    auto exif_image =
-        Exiv2::ImageFactory::open(targetPath.toUtf8().toStdString());
-    exif_image->readMetadata();
-    const Exiv2::ExifData &exifData = exif_image->exifData();
+    auto handle = MetadataHandle::open(targetPath);
+    const Exiv2::ExifData &exifData = handle->exifData();
     for (auto md = exifData.begin(); md != exifData.end(); ++md) {
       exifEntries.append({QString::fromStdString(md->key()),
                           QString::fromStdString(md->value().toString())});
@@ -372,10 +386,8 @@ const void PictureWidget::readSrcIptc() {
   const QString targetPath = pathToImage;
   QVector<QPair<QString, QString>> iptcEntries;
   try {
-    auto iptc_image =
-        Exiv2::ImageFactory::open(targetPath.toUtf8().toStdString());
-    iptc_image->readMetadata();
-    const Exiv2::IptcData &iptcData = iptc_image->iptcData();
+    auto handle = MetadataHandle::open(targetPath);
+    const Exiv2::IptcData &iptcData = handle->iptcData();
     for (auto md = iptcData.begin(); md != iptcData.end(); ++md) {
       iptcEntries.append({QString::fromStdString(md->key()),
                           QString::fromStdString(md->value().toString())});
@@ -402,13 +414,10 @@ const void PictureWidget::readSrcXmp() {
   const QString targetPath = pathToImage;
   QVector<QPair<QString, QString>> xmpEntries;
   try {
-    auto xmp_image =
-        Exiv2::ImageFactory::open(targetPath.toUtf8().toStdString());
-    xmp_image->readMetadata();
-    const Exiv2::XmpData &xmpData = xmp_image->xmpData();
+    auto handle = MetadataHandle::open(targetPath);
+    const Exiv2::XmpData &xmpData = handle->xmpData();
     for (auto md = xmpData.begin(); md != xmpData.end(); ++md) {
-      xmpEntries.append({QString::fromStdString(md->key()),
-                         QString::fromStdString(md->value().toString())});
+      xmpEntries.append({QString::fromStdString(md->key()), xmpDisplayText(*md)});
     }
   } catch (const Exiv2::Error &e) {
     qWarning() << "Exiv2 Error in readSrcXmp:" << e.what();
@@ -720,6 +729,17 @@ void PictureWidget::on_xmpTableWidget_itemDoubleClicked(
 }
 
 void PictureWidget::rotateSrcImg(int val) {
+  // image-formats-heic AC-4: HEIC/HEIF files are never re-encoded; rotation
+  // would rewrite the file, so it is disabled with a hint instead.
+  if (ImageFormats::metadataWrite(pathToImage) ==
+      ImageFormats::MetadataWrite::Sidecar) {
+    QMessageBox::information(
+        this, tr("Rotate"),
+        tr("Rotation is disabled for HEIC/HEIF files. The image file is not "
+           "modified."));
+    return;
+  }
+
   Photo photo(pathToImage);
   photo.rotateImage(val);
 
@@ -731,6 +751,12 @@ void PictureWidget::rotateSrcImg(int val) {
 }
 
 void PictureWidget::exportSrcImgToWebpThread() {
+  // image-formats-heic export lock: without a decoder, report the missing
+  // plugin and skip the file instead of failing on decode.
+  if (!ImageFormats::canDecode(pathToImage)) {
+    QMessageBox::information(this, tr("Export"), tr("HEIF plugin missing"));
+    return;
+  }
   Photo phot(pathToImage);
 
   if (webp_oversizeAct->isChecked())
@@ -741,17 +767,22 @@ void PictureWidget::exportSrcImgToWebpThread() {
     phot.setWatermarkWebp(true);
 
   const QString targetPath = pathToImage;
-  (void)QtConcurrent::run([this, phot, targetPath]() mutable {
+  QPointer<PictureWidget> safeThis(this);
+  (void)QtConcurrent::run([safeThis, phot, targetPath]() mutable {
     bool oknok = phot.convertImages(75);
     QMetaObject::invokeMethod(
-        this,
-        [this, targetPath, oknok]() {
-          QMessageBox msgBox(this);
-          msgBox.setWindowTitle(oknok ? tr("Success") : tr("Error"));
+        QCoreApplication::instance(),
+        [safeThis, targetPath, oknok]() {
+          if (!safeThis)
+            return;
+          QMessageBox msgBox(safeThis);
+          msgBox.setWindowTitle(oknok ? safeThis->tr("Success")
+                                      : safeThis->tr("Error"));
           msgBox.setIcon(oknok ? QMessageBox::Information
                                : QMessageBox::Warning);
-          msgBox.setText(tr("WebP export to subfolder WebP") +
-                         (oknok ? " " + tr("successful") : " " + tr("failed")));
+          msgBox.setText(safeThis->tr("WebP export to subfolder WebP") +
+                         (oknok ? " " + safeThis->tr("successful")
+                                : " " + safeThis->tr("failed")));
           msgBox.setInformativeText("<i>" + targetPath.toHtmlEscaped() +
                                     "</i>");
           msgBox.setFixedWidth(900);
@@ -762,6 +793,10 @@ void PictureWidget::exportSrcImgToWebpThread() {
 }
 
 void PictureWidget::exportSrcImgToWebP(int size) {
+  if (!ImageFormats::canDecode(pathToImage)) {
+    QMessageBox::information(this, tr("Export"), tr("HEIF plugin missing"));
+    return;
+  }
   Photo photo(pathToImage);
 
   if (webp_oversizeAct->isChecked())
@@ -784,6 +819,10 @@ void PictureWidget::exportSrcImgToWebP(int size) {
 }
 
 void PictureWidget::exportSrcImgToAvifThread() {
+  if (!ImageFormats::canDecode(pathToImage)) {
+    QMessageBox::information(this, tr("Export"), tr("HEIF plugin missing"));
+    return;
+  }
   Photo phot(pathToImage);
 
   if (avif_oversizeAct->isChecked())
@@ -794,17 +833,22 @@ void PictureWidget::exportSrcImgToAvifThread() {
     phot.setWatermarkWebp(true);
 
   const QString targetPath = pathToImage;
-  (void)QtConcurrent::run([this, phot, targetPath]() mutable {
+  QPointer<PictureWidget> safeThis(this);
+  (void)QtConcurrent::run([safeThis, phot, targetPath]() mutable {
     bool oknok = phot.convertImagesAvif(75);
     QMetaObject::invokeMethod(
-        this,
-        [this, targetPath, oknok]() {
-          QMessageBox msgBox(this);
-          msgBox.setWindowTitle(oknok ? tr("Success") : tr("Error"));
+        QCoreApplication::instance(),
+        [safeThis, targetPath, oknok]() {
+          if (!safeThis)
+            return;
+          QMessageBox msgBox(safeThis);
+          msgBox.setWindowTitle(oknok ? safeThis->tr("Success")
+                                      : safeThis->tr("Error"));
           msgBox.setIcon(oknok ? QMessageBox::Information
                                : QMessageBox::Warning);
-          msgBox.setText(tr("AVIF export to subfolder AVIF") +
-                         (oknok ? " " + tr("successful") : " " + tr("failed")));
+          msgBox.setText(safeThis->tr("AVIF export to subfolder AVIF") +
+                         (oknok ? " " + safeThis->tr("successful")
+                                : " " + safeThis->tr("failed")));
           msgBox.setInformativeText("<i>" + targetPath.toHtmlEscaped() +
                                     "</i>");
           msgBox.setFixedWidth(900);
@@ -815,6 +859,10 @@ void PictureWidget::exportSrcImgToAvifThread() {
 }
 
 void PictureWidget::exportSrcImgToAvif(int size) {
+  if (!ImageFormats::canDecode(pathToImage)) {
+    QMessageBox::information(this, tr("Export"), tr("HEIF plugin missing"));
+    return;
+  }
   Photo photo(pathToImage);
 
   if (avif_oversizeAct->isChecked())
@@ -856,12 +904,11 @@ void PictureWidget::on_saveBtn_clicked() {
 
   try {
     // 2. Open
-    auto image = Exiv2::ImageFactory::open(pathToImage.toStdString());
-    image->readMetadata();
+    auto handle = MetadataHandle::open(pathToImage);
 
-    Exiv2::ExifData &exifData = image->exifData();
-    Exiv2::IptcData &iptcData = image->iptcData();
-    Exiv2::XmpData &xmpData = image->xmpData();
+    Exiv2::ExifData &exifData = handle->exifData();
+    Exiv2::IptcData &iptcData = handle->iptcData();
+    Exiv2::XmpData &xmpData = handle->xmpData();
 
     // Helper
     auto saveTableToData = [](QTableWidget *table, auto &metaContainer) {
@@ -892,7 +939,7 @@ void PictureWidget::on_saveBtn_clicked() {
     saveTableToData(ui->xmpTableWidget, xmpData);
 
     // 4. Write
-    image->writeMetadata();
+    handle->save();
 
     dataModified_bool = false;
     QApplication::restoreOverrideCursor();
