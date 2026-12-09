@@ -60,6 +60,7 @@ class TestRegeocodeCancel : public QObject {
 private slots:
   void resolveQuotaPath_ac1_empty();
   void resolveQuotaPath_ac1_relative();
+  void resolveQuotaPath_ac1_utf8();
   void resolveQuotaPath_ac2_absolute();
   void throttle_ac3_cancel();
   void httpGet_ac3_cancel();
@@ -81,6 +82,15 @@ void TestRegeocodeCancel::resolveQuotaPath_ac1_relative() {
       std::filesystem::temp_directory_path() / "gallery-test-ac1";
   QCOMPARE(regeocode::resolve_quota_path("my_quota.json", base),
            base / "my_quota.json");
+}
+
+void TestRegeocodeCancel::resolveQuotaPath_ac1_utf8() {
+  // lookup-robustness AC-1: the quota-file comes from a UTF-8 INI and is
+  // converted explicitly, so non-ASCII characters survive unchanged.
+  const std::filesystem::path base =
+      std::filesystem::temp_directory_path() / "gallery-test-ac1";
+  QCOMPARE(regeocode::resolve_quota_path("quota_ä.json", base),
+           base / std::u8string(u8"quota_ä.json"));
 }
 
 void TestRegeocodeCancel::resolveQuotaPath_ac2_absolute() {

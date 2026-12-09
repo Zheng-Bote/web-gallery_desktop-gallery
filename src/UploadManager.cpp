@@ -218,9 +218,11 @@ void UploadManager::onNetworkFinished(QNetworkReply *reply) {
         m_state = IDLE;
         emit loginSuccessful();
       } else {
+        m_state = IDLE;
         emit loginFailed("Invalid server response");
       }
     } else {
+      m_state = IDLE;
       emit loginFailed("Login failed: " + QString::number(statusCode));
     }
     return;

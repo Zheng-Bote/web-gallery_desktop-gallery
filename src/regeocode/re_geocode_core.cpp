@@ -39,10 +39,14 @@ std::filesystem::path resolve_quota_path(const std::string &configured,
                                          const std::filesystem::path &base_dir) {
   if (configured.empty())
     return base_dir / "quota_status.json";
-  const std::filesystem::path path{configured};
+  // The INI is UTF-8: convert explicitly so Windows does not interpret the
+  // bytes in the ANSI code page.
+  const std::filesystem::path path{
+      std::u8string_view(reinterpret_cast<const char8_t *>(configured.data()),
+                         configured.size())};
   if (path.is_absolute())
     return path;
-  return base_dir / configured;
+  return base_dir / path;
 }
 
 namespace {
