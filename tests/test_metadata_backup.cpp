@@ -105,6 +105,7 @@ private slots:
   void restoreRenameCollision_ac9();
   void restoreSkipsMissing_ac9();
   void truncatedManifestLine_ac9();
+  void restoreMissingManifest_ac9();
   void keepsNewest20_ac10();
   void mixedOpsSameSecond_ac10();
 };
@@ -320,6 +321,19 @@ void TestMetadataBackup::truncatedManifestLine_ac9() {
   QCOMPARE(restored.restored, 1);
   QVERIFY(restored.skipped.isEmpty());
   QVERIFY(restored.error.isEmpty());
+}
+
+void TestMetadataBackup::restoreMissingManifest_ac9() {
+  // folder-watch-and-metadata-backup AC-9: a directory without manifest.jsonl
+  // is reported as an error instead of silently restoring nothing.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const QString dir = QDir(temp.path()).filePath("empty-backup");
+  QVERIFY(QDir().mkpath(dir));
+
+  const MetadataBackup::RestoreResult restored = MetadataBackup::restore(dir);
+  QCOMPARE(restored.restored, 0);
+  QVERIFY(!restored.error.isEmpty());
 }
 
 void TestMetadataBackup::keepsNewest20_ac10() {

@@ -165,9 +165,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   loadLanguage(savedLang);
 
   // folder-watch-and-metadata-backup AC-6: the watcher limit warning is shown
-  // after the language is loaded and after the restored scans' status, so it
-  // is not overwritten by the start-up messages.
-  showWatchWarning();
+  // after the language is loaded and the restored scans' status. While a scan
+  // is running or queued, onIndexerFinished() reports it instead, so the
+  // "Scan complete." text cannot overwrite it.
+  if (!m_activeIndexer && m_scanQueue.isEmpty())
+    showWatchWarning();
 
   resize(1200, 800);
 }
@@ -850,8 +852,11 @@ void MainWindow::watchFolder(const QString &path) {
 }
 
 void MainWindow::unwatchPaths(const QStringList &paths) {
-  // folder-watch-and-metadata-backup AC-6: removePaths() is only called with
-  // a non-empty list and the watched set stays in step with the watcher.
+  // folder-watch-and-metadata-backup AC-6: without a watcher there is nothing
+  // to remove; removePaths() is only called with a non-empty list and the
+  // watched set stays in step with the watcher.
+  if (!m_folderWatcher)
+    return;
   QStringList toRemove;
   for (const QString &path : paths) {
     const QString cleanPath = normalizedPath(path);
@@ -1171,11 +1176,12 @@ void MainWindow::onIndexerFinished() {
   m_galleryModel->select();
   // folder-watch-and-metadata-backup AC-5: report completion only when no
   // further scan is queued; the next one starts right below.
-  if (m_scanQueue.isEmpty())
+  if (m_scanQueue.isEmpty()) {
     m_statusLabel->setText(tr("Scan complete."));
-  // The watcher limit warning is shown after the scan status, so it is not
-  // overwritten immediately.
-  showWatchWarning();
+    // The watcher limit warning is shown after the scan status, so it is not
+    // overwritten immediately.
+    showWatchWarning();
+  }
   startNextScan();
 }
 
