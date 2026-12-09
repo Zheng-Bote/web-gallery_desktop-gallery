@@ -47,15 +47,6 @@ Baut auf `lookup-robustness` (Test-Target, Abbruch-Flag im Lookup) und `navigati
 - Nach `filesChanged(paths)`: `QPixmapCache::remove("thumb_" + path)` je Pfad (AC-2); `onIndexerFinished()` ruft wie bisher `m_galleryModel->select()`.
 - Eigene Schreibvorgänge (Metadaten, Umbenennen) lösen ebenfalls Ereignisse aus; der inkrementelle Scan überspringt unveränderte Dateien, daher ist das gewollt und billig.
 
-### Teil C: Ausschlüsse entfernter Unterordner (AC-12)
-
-- Neuer Einstellungsblock `Navigation/excluded` (Liste absoluter, bereinigter Pfade) neben `Navigation/roots` aus Paket 2; Methoden `loadExcludedFolders()`, `saveExcludedFolders()` in `MainWindow`, gehalten in `QStringList m_excludedFolders`.
-- `removeSelectedAlbums()`: entfernte Einträge, die keine Wurzel sind, kommen in die Liste.
-- `bool isExcluded(const QString &path) const`: wahr, wenn `path` gleich einem Ausschluss ist oder darunter liegt (Vergleich mit angehängtem `/`, kein Präfix-Fehler bei `/a/b` gegen `/a/bc`).
-- `addSubfoldersRecursively()`, der Baumabgleich der Überwachung und `enqueueScan()` überspringen ausgeschlossene Pfade. Der rekursive `ImageIndexer` erhält die Ausschlüsse als `QStringList` (Konstruktorparameter `excluded`) und überspringt Dateien darunter; das Löschen nicht gesehener Zeilen lässt die schon von „Album entfernen“ gelöschten Zeilen unberührt.
-- `openSrcFolder()`/`openSrcFolderRekursive()` entfernen alle Ausschlüsse gleich dem geöffneten Pfad oder darunter.
-- „Clear Database Cache“ leert auch die Ausschlüsse.
-
 ### Teil B: Sicherung und Wiederherstellung (AC-7 bis AC-11)
 
 **`MetadataBackup`** (`include/MetadataBackup.hpp`, `src/MetadataBackup.cpp`, Business-Logik, ohne Widgets):
@@ -102,6 +93,15 @@ public:
 - Neuer Dialog `RestoreBackupDialog` (`include/RestoreBackupDialog.hpp`, `src/RestoreBackupDialog.cpp`, Presentation): Tabelle aus `MetadataBackup::list()` (Zeitpunkt, Operation mit `tr()`-Bezeichnung, Dateien), Knöpfe „Wiederherstellen“ und „Schließen“. Menüeintrag „Sicherung wiederherstellen…“ im Metadaten-Menü.
 - „Wiederherstellen“ fragt nach Bestätigung und ruft `MetadataBackup::restore()` per `QtConcurrent::run`; danach in `MainWindow`: `DatabaseManager::deleteFolders` ist nicht nötig, stattdessen werden die Ordner der `changedPaths` als Scans eingereiht (nicht rekursiv), die Vorschaubilder dieser Pfade aus `QPixmapCache` entfernt und eine Meldung mit `restored` und `skipped` angezeigt.
 - Eine wiederhergestellte Sicherung bleibt erhalten (erneutes Wiederherstellen ist harmlos).
+
+### Teil C: Ausschlüsse entfernter Unterordner (AC-12)
+
+- Neuer Einstellungsblock `Navigation/excluded` (Liste absoluter, bereinigter Pfade) neben `Navigation/roots` aus Paket 2; Methoden `loadExcludedFolders()`, `saveExcludedFolders()` in `MainWindow`, gehalten in `QStringList m_excludedFolders`.
+- `removeSelectedAlbums()`: entfernte Einträge, die keine Wurzel sind, kommen in die Liste.
+- `bool isExcluded(const QString &path) const`: wahr, wenn `path` gleich einem Ausschluss ist oder darunter liegt (Vergleich mit angehängtem `/`, kein Präfix-Fehler bei `/a/b` gegen `/a/bc`).
+- `addSubfoldersRecursively()`, der Baumabgleich der Überwachung und `enqueueScan()` überspringen ausgeschlossene Pfade. Der rekursive `ImageIndexer` erhält die Ausschlüsse als `QStringList` (Konstruktorparameter `excluded`) und überspringt Dateien darunter; das Löschen nicht gesehener Zeilen lässt die schon von „Album entfernen“ gelöschten Zeilen unberührt.
+- `openSrcFolder()`/`openSrcFolderRekursive()` entfernen alle Ausschlüsse gleich dem geöffneten Pfad oder darunter.
+- „Clear Database Cache“ leert auch die Ausschlüsse.
 
 ## Datenmodell
 
