@@ -65,6 +65,11 @@ void ImageIndexer::run() {
     if (!db.open()) {
       qCritical() << "[Indexer] CRITICAL: Cannot open DB!"
                   << db.lastError().text();
+      // folder-watch-and-metadata-backup: the scan queue starts the next scan
+      // only after finished(), so this early exit must emit it as well.
+      db = QSqlDatabase();
+      QSqlDatabase::removeDatabase(connectionName);
+      emit finished();
       return;
     }
 
@@ -107,8 +112,9 @@ void ImageIndexer::run() {
     filters << "*.JPG" << "*.JPEG" << "*.PNG" << "*.WEBP" << "*.TIFF"
             << "*.BMP";
 
-    // folder-watch-and-metadata-backup AC-12: excluded folders are never
-    // entered, so their files are neither indexed nor reported.
+    // folder-watch-and-metadata-backup AC-12: the iterator still enters
+    // excluded folders, but their files are skipped below, so they are neither
+    // indexed nor reported.
     const QDirIterator::IteratorFlags iteratorFlags =
         m_recursive ? QDirIterator::Subdirectories
                     : QDirIterator::NoIteratorFlags;

@@ -855,6 +855,10 @@ void MainWindow::syncWatchedChildren(const QString &path) {
       continue;
     m_folderWatcher->removePaths(subtreePaths(it.value()));
     item->removeRow(it.value()->row());
+    // folder-watch-and-metadata-backup AC-3: a vanished subtree still has rows
+    // for its nested folders in the database. A recursive scan of the vanished
+    // path sees no files and deletes them.
+    enqueueScan(it.key(), true, false);
   }
 }
 
