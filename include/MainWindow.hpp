@@ -311,7 +311,10 @@ private:
   // Uploads
   UploadManager *m_uploader;
   QProgressDialog *m_uploadProgressDlg;
-  QPointer<ImageIndexer> m_activeIndexer;
+  // folder-watch-and-metadata-backup AC-5: raw pointer, only touched on the
+  // GUI thread; the indexer is not auto-deleted and lives until its
+  // deleteLater runs.
+  ImageIndexer *m_activeIndexer{nullptr};
 
   // --- Folder watch (AC-1 to AC-6) ---
   QList<ScanRequest> m_scanQueue;

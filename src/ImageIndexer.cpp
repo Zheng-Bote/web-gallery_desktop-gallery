@@ -198,6 +198,16 @@ void ImageIndexer::run() {
       }
     }
 
+    // folder-watch-and-metadata-backup AC-3: cancellation can arrive after the
+    // last file was seen. Re-check the flag before the delete block, so an
+    // aborted scan (for example from runDbMaintenance()) never confirms the
+    // rows it just deleted from the database.
+    if (m_abort.load(std::memory_order_relaxed) ||
+        QThread::currentThread()->isInterruptionRequested()) {
+      qDebug() << "[Indexer] Abort requested before the delete block.";
+      aborted = true;
+    }
+
     // folder-watch-and-metadata-backup AC-3: after a complete scan remove the
     // rows in the scan area whose file was not seen. The non-recursive area is
     // the exact folder; the recursive area is the folder plus its
@@ -231,7 +241,12 @@ void ImageIndexer::run() {
       }
     }
 
-    if (!db.commit()) {
+    if (aborted) {
+      // folder-watch-and-metadata-backup AC-3: an aborted scan discards its
+      // transaction and reports no changed paths.
+      db.rollback();
+      qDebug() << "[Indexer] Rolled back the aborted scan.";
+    } else if (!db.commit()) {
       qCritical() << "[Indexer] COMMIT FAILED:" << db.lastError().text();
     } else {
       qDebug() << "[Indexer] Commit successful. Number of files:" << count;

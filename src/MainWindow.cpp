@@ -168,7 +168,14 @@ MainWindow::~MainWindow() {
   if (m_activeIndexer) {
     m_activeIndexer->cancel();
   }
-  QThreadPool::globalInstance()->waitForDone(3000);
+  // folder-watch-and-metadata-backup AC-5: the indexer is not auto-deleted by
+  // the thread pool. Once waitForDone() reports that its run() returned, the
+  // object is deleted here; otherwise the deferred delete of the finished
+  // signal still owns it.
+  if (QThreadPool::globalInstance()->waitForDone(3000) && m_activeIndexer) {
+    delete m_activeIndexer;
+    m_activeIndexer = nullptr;
+  }
 }
 
 void MainWindow::setupDatabase() { DatabaseManager::instance().init(); }
@@ -706,9 +713,23 @@ void MainWindow::startNextScan() {
     ImageIndexer *indexer =
         new ImageIndexer(request.path, request.recursive, m_excludedFolders);
     m_activeIndexer = indexer;
-    indexer->setAutoDelete(true);
-    connect(indexer, &ImageIndexer::finished, this,
-            &MainWindow::onIndexerFinished);
+    // folder-watch-and-metadata-backup AC-5: the indexer is a QObject of the
+    // GUI thread and must not be deleted by the pool thread. The completion
+    // handler clears the pointer first; the deferred delete follows it, so a
+    // dangling pointer is never handed to cancel() or startNextScan().
+    indexer->setAutoDelete(false);
+    connect(
+        indexer, &ImageIndexer::finished, this,
+        [this, indexer]() {
+          // Only a pointer that still names this indexer is cleared; the rest
+          // of the completion handling runs after it.
+          if (m_activeIndexer != indexer)
+            return;
+          m_activeIndexer = nullptr;
+          onIndexerFinished();
+        },
+        Qt::QueuedConnection);
+    connect(indexer, &ImageIndexer::finished, indexer, &QObject::deleteLater);
     connect(indexer, &ImageIndexer::filesChanged, this,
             &MainWindow::onFilesChanged);
     QThreadPool::globalInstance()->start(indexer);
@@ -1064,9 +1085,8 @@ void MainWindow::onGalleryDoubleClicked(const QModelIndex &index) {
 }
 
 void MainWindow::onIndexerFinished() {
-  m_activeIndexer = nullptr;
-  m_statusLabel->setText(tr("Scan complete."));
   m_galleryModel->select();
+  m_statusLabel->setText(tr("Scan complete."));
   // folder-watch-and-metadata-backup AC-5: the next queued scan may start now.
   startNextScan();
 }
