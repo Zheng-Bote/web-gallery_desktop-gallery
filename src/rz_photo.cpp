@@ -29,6 +29,7 @@
 #include <QPainter>
 #include <QPointF>
 #include <QRegularExpression>
+#include <QSaveFile>
 
 #include <Magick++.h>
 #include <cmath>
@@ -78,25 +79,34 @@ std::unique_ptr<MetadataHandle> MetadataHandle::open(const QString &path) {
   image->readMetadata();
 
   // image-formats-heic AC-5: an existing sidecar wins over the embedded values.
+  Exiv2::XmpData sidecarXmp;
   if (mode == ImageFormats::MetadataWrite::Sidecar) {
     const QString sidecar = ImageFormats::sidecarPath(path);
     if (QFile::exists(sidecar)) {
       auto sidecarImage = Exiv2::ImageFactory::open(sidecar.toStdString());
       sidecarImage->readMetadata();
+      sidecarXmp = sidecarImage->xmpData();
+      // Only the sidecar's own XMP is converted to Exif and IPTC, so embedded
+      // XMP never displaces embedded Exif.
+      Exiv2::copyXmpToExif(sidecarXmp, image->exifData());
+      Exiv2::copyXmpToIptc(sidecarXmp, image->iptcData());
       Exiv2::XmpData &xmpData = image->xmpData();
-      for (const auto &entry : sidecarImage->xmpData()) {
+      for (const auto &entry : sidecarXmp) {
         if (auto it = xmpData.findKey(Exiv2::XmpKey(entry.key()));
             it != xmpData.end())
           xmpData.erase(it);
         xmpData.add(entry);
       }
-      Exiv2::copyXmpToExif(xmpData, image->exifData());
-      Exiv2::copyXmpToIptc(xmpData, image->iptcData());
     }
   }
 
-  return std::unique_ptr<MetadataHandle>(
+  auto handle = std::unique_ptr<MetadataHandle>(
       new MetadataHandle(path, mode, std::move(image)));
+  handle->m_exifSnapshot = handle->m_image->exifData();
+  handle->m_iptcSnapshot = handle->m_image->iptcData();
+  handle->m_xmpSnapshot = handle->m_image->xmpData();
+  handle->m_sidecarXmp = std::move(sidecarXmp);
+  return handle;
 }
 
 Exiv2::ExifData &MetadataHandle::exifData() { return m_image->exifData(); }
@@ -114,29 +124,124 @@ void MetadataHandle::save() {
     throw Exiv2::Error(Exiv2::ErrorCode::kerErrorMessage,
                        "metadata is not writable for this format");
 
-  // image-formats-heic AC-4: Exif and IPTC changes are stored as their XMP
-  // equivalents; the image file itself is never written.
-  Exiv2::XmpData xmpData = m_image->xmpData();
-  Exiv2::copyExifToXmp(m_image->exifData(), xmpData);
-  Exiv2::copyIptcToXmp(m_image->iptcData(), xmpData);
+  // image-formats-heic AC-4: start from the sidecar's XMP and add only what
+  // changed since open(), so unchanged embedded values never overwrite the
+  // sidecar.
+  Exiv2::XmpData xmpData = m_sidecarXmp;
+
+  const Exiv2::ExifData &currentExif = m_image->exifData();
+  const Exiv2::IptcData &currentIptc = m_image->iptcData();
+  const Exiv2::XmpData &currentXmp = m_image->xmpData();
+
+  // Step 2: changed or new Exif entries; the whole GPS group when one of them
+  // changed, because latitude/longitude need their Ref entries.
+  Exiv2::ExifData changedExif;
+  bool gpsChanged = false;
+  for (const auto &entry : currentExif) {
+    const auto old = m_exifSnapshot.findKey(Exiv2::ExifKey(entry.key()));
+    const bool changed =
+        old == m_exifSnapshot.end() || old->toString() != entry.toString();
+    if (!changed)
+      continue;
+    if (entry.key().rfind("Exif.GPSInfo.", 0) == 0)
+      gpsChanged = true;
+    changedExif.add(entry);
+  }
+  if (gpsChanged) {
+    changedExif.clear();
+    for (const auto &entry : currentExif)
+      if (entry.key().rfind("Exif.GPSInfo.", 0) == 0)
+        changedExif.add(entry);
+  }
+  Exiv2::copyExifToXmp(changedExif, xmpData);
+
+  Exiv2::IptcData changedIptc;
+  for (const auto &entry : currentIptc) {
+    const auto old = m_iptcSnapshot.findKey(Exiv2::IptcKey(entry.key()));
+    if (old == m_iptcSnapshot.end() || old->toString() != entry.toString())
+      changedIptc.add(entry);
+  }
+  Exiv2::copyIptcToXmp(changedIptc, xmpData);
+
+  // Step 4: removed Exif and IPTC entries remove their XMP representation,
+  // unless another current entry still produces the same XMP key.
+  Exiv2::XmpData currentExifXmp;
+  Exiv2::copyExifToXmp(currentExif, currentExifXmp);
+  for (const auto &old : m_exifSnapshot) {
+    if (currentExif.findKey(Exiv2::ExifKey(old.key())) != currentExif.end())
+      continue;
+    Exiv2::ExifData removed;
+    removed.add(old);
+    Exiv2::XmpData mapped;
+    Exiv2::copyExifToXmp(removed, mapped);
+    for (const auto &entry : mapped) {
+      if (currentExifXmp.findKey(Exiv2::XmpKey(entry.key())) !=
+          currentExifXmp.end())
+        continue;
+      if (auto it = xmpData.findKey(Exiv2::XmpKey(entry.key()));
+          it != xmpData.end())
+        xmpData.erase(it);
+    }
+  }
+
+  Exiv2::XmpData currentIptcXmp;
+  Exiv2::copyIptcToXmp(currentIptc, currentIptcXmp);
+  for (const auto &old : m_iptcSnapshot) {
+    if (currentIptc.findKey(Exiv2::IptcKey(old.key())) != currentIptc.end())
+      continue;
+    Exiv2::IptcData removed;
+    removed.add(old);
+    Exiv2::XmpData mapped;
+    Exiv2::copyIptcToXmp(removed, mapped);
+    for (const auto &entry : mapped) {
+      if (currentIptcXmp.findKey(Exiv2::XmpKey(entry.key())) !=
+          currentIptcXmp.end())
+        continue;
+      if (auto it = xmpData.findKey(Exiv2::XmpKey(entry.key()));
+          it != xmpData.end())
+        xmpData.erase(it);
+    }
+  }
+
+  // Step 3: XMP changes applied last; explicit XMP edits take priority.
+  for (const auto &old : m_xmpSnapshot) {
+    if (currentXmp.findKey(Exiv2::XmpKey(old.key())) != currentXmp.end())
+      continue;
+    if (auto it = xmpData.findKey(Exiv2::XmpKey(old.key()));
+        it != xmpData.end())
+      xmpData.erase(it);
+  }
+  for (const auto &entry : currentXmp) {
+    const auto old = m_xmpSnapshot.findKey(Exiv2::XmpKey(entry.key()));
+    if (old != m_xmpSnapshot.end() && old->toString() == entry.toString())
+      continue;
+    if (auto it = xmpData.findKey(Exiv2::XmpKey(entry.key()));
+        it != xmpData.end())
+      xmpData.erase(it);
+    xmpData.add(entry);
+  }
+
+  // Step 5: encode the XMP packet and write it with QSaveFile, which renames a
+  // temporary file into place instead of deleting the old sidecar first.
+  std::string packet;
+  if (Exiv2::XmpParser::encode(packet, xmpData) != 0)
+    throw Exiv2::Error(Exiv2::ErrorCode::kerErrorMessage,
+                       "cannot encode the XMP packet");
 
   const QString target = ImageFormats::sidecarPath(m_path);
-  const QString temp = target + QStringLiteral(".tmp");
-  auto sidecar =
-      Exiv2::ImageFactory::create(Exiv2::ImageType::xmp, temp.toStdString());
-  sidecar->setXmpData(xmpData);
-  sidecar->writeMetadata();
-
-  if (QFile::exists(target) && !QFile::remove(target)) {
-    QFile::remove(temp);
+  QSaveFile file(target);
+  if (!file.open(QIODevice::WriteOnly))
     throw Exiv2::Error(Exiv2::ErrorCode::kerErrorMessage,
-                       "cannot replace the sidecar " + target.toStdString());
-  }
-  if (!QFile::rename(temp, target)) {
-    QFile::remove(temp);
+                       "cannot write the sidecar " + target.toStdString());
+  if (file.write(packet.data(), static_cast<qint64>(packet.size())) !=
+      static_cast<qint64>(packet.size())) {
+    file.cancelWriting();
     throw Exiv2::Error(Exiv2::ErrorCode::kerErrorMessage,
                        "cannot write the sidecar " + target.toStdString());
   }
+  if (!file.commit())
+    throw Exiv2::Error(Exiv2::ErrorCode::kerErrorMessage,
+                       "cannot replace the sidecar " + target.toStdString());
 }
 
 // --- CHECKS ---

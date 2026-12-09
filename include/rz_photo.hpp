@@ -66,9 +66,10 @@ public:
   Exiv2::XmpData &xmpData();
 
   /**
-   * @brief InFile: image->writeMetadata(). Sidecar: copy Exif and IPTC into the
-   * XMP set and write it atomically to the sidecar; the image file is never
-   * opened for writing. None: throws.
+   * @brief InFile: image->writeMetadata(). Sidecar: write only the entries
+   * changed since open() as XMP (changed/new Exif and IPTC first, XMP changes
+   * last) atomically to the sidecar; the image file is never opened for
+   * writing. None: throws.
    */
   void save();
 
@@ -79,6 +80,13 @@ private:
   QString m_path;
   ImageFormats::MetadataWrite m_mode;
   std::unique_ptr<Exiv2::Image> m_image;
+
+  // Snapshots taken by open(): the metadata state the user started from and,
+  // for sidecar formats, the XMP the sidecar contained then.
+  Exiv2::ExifData m_exifSnapshot;
+  Exiv2::IptcData m_iptcSnapshot;
+  Exiv2::XmpData m_xmpSnapshot;
+  Exiv2::XmpData m_sidecarXmp;
 };
 
 /**
