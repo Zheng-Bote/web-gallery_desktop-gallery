@@ -10,11 +10,11 @@ Reihenfolge der Umsetzung. Jede Task nennt das Akzeptanzkriterium, auf das sie e
 
 ## Tasks
 
-- [ ] AC-3 `ImageIndexer`: Option `recursive`, Löschen nicht gesehener Zeilen im Scan-Bereich, Signal `filesChanged`
-- [ ] AC-3 `tests/test_image_indexer.cpp`
-- [ ] AC-4 AC-5 Scan-Warteschlange in `MainWindow` (`enqueueScan`, `startNextScan`); Öffnen, Wartung und Start darauf umstellen
-- [ ] AC-1 AC-2 AC-6 `QFileSystemWatcher` mit Debounce, Baumabgleich für rekursive Wurzeln, `QPixmapCache` aktualisieren, Überwachung beim Entfernen beenden
-- [ ] AC-12 Ausschlüsse (`Navigation/excluded`), `isExcluded`, Indexer-Parameter `excluded`; Test `skipsExcluded_ac12`
+- [x] AC-3 `ImageIndexer`: Option `recursive`, Löschen nicht gesehener Zeilen im Scan-Bereich, Signal `filesChanged`
+- [x] AC-3 `tests/test_image_indexer.cpp`
+- [x] AC-4 AC-5 Scan-Warteschlange in `MainWindow` (`enqueueScan`, `startNextScan`); Öffnen, Wartung und Start darauf umstellen
+- [x] AC-1 AC-2 AC-6 `QFileSystemWatcher` mit Debounce, Baumabgleich für rekursive Wurzeln, `QPixmapCache` aktualisieren, Überwachung beim Entfernen beenden
+- [x] AC-12 Ausschlüsse (`Navigation/excluded`), `isExcluded`, Indexer-Parameter `excluded`; Test `skipsExcluded_ac12`
 - [ ] AC-7 AC-8 AC-10 `MetadataBackup` (`begin`, `backupMetadata`, `recordRename`, Aufräumen)
 - [ ] AC-7 Sicherung in Default-Metadaten, Adress-Lookup und Umbenennen einbinden
 - [ ] AC-8 AC-9 AC-11 `MetadataBackup::list`/`restore`, `RestoreBackupDialog`, Menüeintrag

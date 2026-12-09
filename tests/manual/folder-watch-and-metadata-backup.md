@@ -1,0 +1,120 @@
+# Manual check protocol — folder-watch-and-metadata-backup
+
+Manual checks for the acceptance criteria that the automated tests cannot cover
+(AC-1, AC-2, AC-4, AC-5, AC-6 and the restart part of AC-12). Run them against
+a build of the branch before merging.
+
+## Prerequisites
+
+- Two folders with indexed images; one of them has at least one subfolder.
+- A second program that can copy images into a folder and change metadata, for
+  example `cp` and `exiftool`.
+- The automated tests (`ctest`) pass; this protocol only covers the running
+  application, the file system watcher and restart behaviour.
+
+## folder-watch-and-metadata-backup AC-1: new image appears by itself
+
+**Steps**
+
+1. Open a folder with **File > Open Folder...** and keep the application open.
+2. Copy a new JPEG into that folder with another program.
+3. Watch the gallery without clicking in the application.
+
+**Expected result**
+
+- folder-watch-and-metadata-backup AC-1: the new image appears in the gallery
+  within 5 s, without opening the folder again.
+- folder-watch-and-metadata-backup AC-1: the status bar reports a completed
+  scan; no error dialog appears.
+
+## folder-watch-and-metadata-backup AC-2: metadata change refreshes values and preview
+
+**Steps**
+
+1. Open a folder with an indexed image and select it.
+2. Change the Copyright and the GPS coordinates of that image with another
+   program (for example `exiftool -Copyright="New Owner"`.
+3. Wait without clicking in the application.
+
+**Expected result**
+
+- folder-watch-and-metadata-backup AC-2: the gallery shows the new Copyright
+  and GPS values within 5 s.
+- folder-watch-and-metadata-backup AC-2: the preview is generated again, so a
+  changed image content is visible as well.
+
+## folder-watch-and-metadata-backup AC-4: restored roots are scanned in the background
+
+**Steps**
+
+1. Open two folders, one normal and one recursive, then quit the application.
+2. Add at least one new image to each folder while the application is closed.
+3. Start the application again and immediately click in the navigation and
+   scroll the gallery.
+
+**Expected result**
+
+- folder-watch-and-metadata-backup AC-4: both restored roots are scanned in the
+  background in the mode they were saved with; the new images appear without
+  opening a folder again.
+- folder-watch-and-metadata-backup AC-4: the window stays responsive during the
+  scans; the UI does not freeze.
+
+## folder-watch-and-metadata-backup AC-5: bursts are coalesced, one scan at a time
+
+**Steps**
+
+1. Open a folder with **File > Open Folder...** and wait for the scan to finish.
+2. Copy about 500 images into that folder in one go.
+3. While the burst is still being processed, open another folder with
+   **File > Open Folder...**.
+
+**Expected result**
+
+- folder-watch-and-metadata-backup AC-5: the burst triggers only a few scans,
+  not one scan per file.
+- folder-watch-and-metadata-backup AC-5: at most one scan runs at a time; the
+  status bar shows the scans one after another.
+- folder-watch-and-metadata-backup AC-5: the scan started by the watcher does
+  not abort the scan started by **Open Folder...**; both folders end up
+  complete.
+
+## folder-watch-and-metadata-backup AC-6: remove album and cache clear stop watching
+
+**Steps**
+
+1. Open a recursive root with a subfolder and note both entries in the
+   navigation.
+2. Right-click the subfolder and choose **Remove Album...**, then confirm.
+3. Copy a new image into the removed subfolder on disk.
+4. Choose **Settings > Clear Database Cache...**, then confirm.
+5. Copy a new image into a previously watched folder.
+
+**Expected result**
+
+- folder-watch-and-metadata-backup AC-6: after **Remove Album...** the removed
+  subtree is gone from the navigation and no scan re-adds it when files change
+  in it.
+- folder-watch-and-metadata-backup AC-6: **Clear Database Cache...** stops
+  watching every folder, so later file changes do not start a scan; the
+  navigation and the gallery stay empty.
+
+## folder-watch-and-metadata-backup AC-12: removed subfolder stays removed
+
+**Steps**
+
+1. Open a recursive root that contains a subfolder with images.
+2. Right-click the subfolder and choose **Remove Album...**, then confirm.
+3. Copy new images into the removed subfolder on disk and wait.
+4. Restart the application.
+5. Open the recursive root's parent folder again with
+   **File > Open Folder...** (or the removed subfolder itself).
+
+**Expected result**
+
+- folder-watch-and-metadata-backup AC-12: the removed subfolder does not come
+  back after the watcher events, a scan or a restart, and its images are not
+  listed.
+- folder-watch-and-metadata-backup AC-12: opening the folder or one of its
+  parents again removes the exclusions at or below it, so the subfolder and its
+  images appear again.
