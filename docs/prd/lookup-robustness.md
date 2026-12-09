@@ -57,7 +57,7 @@ Der Quota-Stand liegt an einem festen, beschreibbaren Ort. Adress-Lookup und Upl
 
 - **AC-1** Ist `quota-file` nicht gesetzt, leer oder relativ, liegt die Quota-Datei unter `QStandardPaths::writableLocation(AppDataLocation)`; das Verzeichnis wird bei Bedarf angelegt.
 - **AC-2** Ein absoluter `quota-file`-Pfad wird unverändert verwendet.
-- **AC-3** Wird der Abbruch angefordert, endet das Warten auf den `slowdown`-Takt und eine laufende HTTP-Anfrage innerhalb von 1 s; der Geocoder meldet den Abbruch, nicht einen Fehler.
+- **AC-3** Wird der Abbruch angefordert, endet das Warten auf den `slowdown`-Takt innerhalb von 1 s und eine laufende HTTP-Anfrage innerhalb von 2 s (curl prüft den Abbruch bei ruhender Verbindung nur etwa einmal pro Sekunde); der Geocoder meldet den Abbruch, nicht einen Fehler.
 - **AC-4** Der Adress-Lookup zeigt einen Fortschrittsdialog (verarbeitet / gesamt) mit „Abbrechen“. Nach „Abbrechen“ wird keine weitere Datei bearbeitet; die Statuszeile meldet den Abbruch mit der Zahl der verarbeiteten Bilder, die Galerie wird aktualisiert, bereits geschriebene Metadaten bleiben erhalten. Es erscheint kein Fehlerdialog.
 - **AC-5** Wird die App während eines Lookups beendet, wird der Lookup abgebrochen; der Worker greift nicht mehr auf das Hauptfenster zu.
 - **AC-6** Solange ein Lookup läuft, startet ein zweiter nicht; die Aktion meldet, dass bereits ein Lookup läuft.

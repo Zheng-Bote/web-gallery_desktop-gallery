@@ -33,7 +33,7 @@ Setzt das PRD `docs/prd/lookup-robustness.md` um. Die Verfassung hat Vorrang; di
 
 **Abbruch im Geocoder (AC-3).** Ein gemeinsames Abbruch-Flag `std::shared_ptr<std::atomic<bool>>` wird an `ReverseGeocoder` und `HttpClient` übergeben.
 - `ReverseGeocoder::throttle()` wartet in Schritten von höchstens 100 ms bis zum Zeitpunkt `slot` und prüft dabei das Flag. Ist es gesetzt, wirft es `regeocode::CancelledError`.
-- `HttpClient::get()` setzt `CURLOPT_NOPROGRESS = 0` und eine `CURLOPT_XFERINFOFUNCTION`, die bei gesetztem Flag `1` zurückgibt. curl bricht dann mit `CURLE_ABORTED_BY_CALLBACK` ab; `get()` wirft `CancelledError`. curl ruft die Funktion auch während des Verbindungsaufbaus etwa jede Sekunde auf, häufiger bei Datenverkehr.
+- `HttpClient::get()` setzt `CURLOPT_NOPROGRESS = 0` und eine `CURLOPT_XFERINFOFUNCTION`, die bei gesetztem Flag `1` zurückgibt. curl bricht dann mit `CURLE_ABORTED_BY_CALLBACK` ab; `get()` wirft `CancelledError`. curl ruft die Funktion auch während des Verbindungsaufbaus etwa jede Sekunde auf, häufiger bei Datenverkehr; daher die Grenze von 2 s für HTTP in AC-3.
 - Ohne gesetztes Flag (nullptr oder `false`) bleibt das Verhalten unverändert.
 
 **Lookup in `MainWindow` (AC-4 bis AC-6).**
@@ -41,9 +41,10 @@ Setzt das PRD `docs/prd/lookup-robustness.md` um. Die Verfassung hat Vorrang; di
 - `startGeoNamesLookup()` prüft zuerst, ob ein Lookup läuft (AC-6), und meldet das in der Statuszeile.
 - `processNextRegeocodeLookup()` erzeugt ein neues Flag und einen `QProgressDialog` (Maximum = Zahl der Dateien, `Qt::WindowModal`); dessen Signal `canceled` setzt das Flag.
 - Der Worker fängt `QPointer<MainWindow> safeThis` (wie bei den Bulk-Metadaten-Jobs) und das Flag als Kopie des `shared_ptr`, nicht `this`. Er prüft das Flag vor jeder Datei. `CancelledError` wird vor `std::exception` gefangen und beendet die Schleife; die Timezone-Abfrage darf den Abbruch nicht verschlucken.
-- UI-Aktualisierungen laufen weiter per `QMetaObject::invokeMethod(safeThis, …, Qt::QueuedConnection)`; ist `safeThis` null, unterbleiben sie.
+- UI-Aktualisierungen laufen per `QMetaObject::invokeMethod(QCoreApplication::instance(), [safeThis, …] { if (!safeThis) return; … }, Qt::QueuedConnection)`: `safeThis` wird nur im GUI-Thread dereferenziert.
+- Fortschrittsdialoge werden programmatisch mit `reset()` geschlossen, nie mit `close()`: `QProgressDialog::closeEvent()` sendet `canceled()` und würde einen Abbruch auslösen.
 - Abschluss: bei Abbruch Statuszeile „Lookup cancelled (%1 of %2 images processed).“, kein Abschlussdialog; sonst wie bisher. In beiden Fällen Dialog schließen, `m_galleryModel->select()`, `m_geoCancel` zurücksetzen.
-- `~MainWindow()` setzt ein vorhandenes Flag, bevor es wie bisher `waitForDone(3000)` aufruft (AC-5). Weil der Worker das Flag selbst besitzt und nur über `QPointer` auf das Fenster zugreift, ist ein Worker, der länger als 3 s läuft, unschädlich.
+- `~MainWindow()` setzt ein vorhandenes Flag, bevor es wie bisher `waitForDone(3000)` aufruft (AC-5). Weil der Worker das Flag selbst besitzt und `QPointer` nur im GUI-Thread auswertet (Empfänger der `invokeMethod`-Aufrufe ist `QCoreApplication::instance()`, nicht das Fenster), ist ein Worker, der länger als 3 s läuft, unschädlich.
 
 **Upload (AC-7).**
 - `UploadManager::cancel()`: leert `m_queue`, setzt `m_cancelled = true`, bricht die laufende Anfrage über `QPointer<QNetworkReply> m_currentReply` mit `abort()` ab, setzt `m_state = IDLE`, `m_isRefreshing = false` und sendet das neue Signal `cancelled()`.
