@@ -93,6 +93,7 @@ private slots:
   void excludedAreaNotDeleted_ac12();
 
   void dropsWebp_ac2();
+  void mixedCase_ac1();
   void sidecarChange_ac6();
 };
 
@@ -406,6 +407,37 @@ void TestImageIndexer::dropsWebp_ac2() {
   QVERIFY(!indexedPaths().contains(webp));
 }
 
+void TestImageIndexer::mixedCase_ac1() {
+  // image-formats-heic AC-1: the eight suffixes are indexed regardless of case
+  // (IMG.HEIC, a.Tif); WebP and GIF are not indexed.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  QDir root(temp.path());
+  const QString source = QStringLiteral(TEST_DATA_DIR "/sample.heic");
+  const QString heic = QDir::cleanPath(root.filePath("IMG.HEIC"));
+  QVERIFY(QFile::copy(source, heic));
+  QString tif;
+  QVERIFY(writeJpeg(root, "a.Tif", &tif));
+
+  for (const QString &name :
+       {QStringLiteral("old.webp"), QStringLiteral("anim.gif")}) {
+    QFile file(QDir::cleanPath(root.filePath(name)));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    const QByteArray payload("not an image");
+    QCOMPARE(file.write(payload), payload.size());
+  }
+
+  ImageIndexer scan(root.path(), true);
+  scan.run();
+
+  const QSet<QString> paths = indexedPaths();
+  QCOMPARE(paths.size(), 2);
+  QVERIFY(paths.contains(heic));
+  QVERIFY(paths.contains(tif));
+  QVERIFY(!paths.contains(QDir::cleanPath(root.filePath("old.webp"))));
+  QVERIFY(!paths.contains(QDir::cleanPath(root.filePath("anim.gif"))));
+}
+
 void TestImageIndexer::sidecarChange_ac6() {
   // image-formats-heic AC-6: when only the sidecar changes, the incremental
   // scan sees the image as changed because file_mtime is the maximum of image
@@ -442,6 +474,8 @@ void TestImageIndexer::sidecarChange_ac6() {
   QCOMPARE(changedSpy.count(), 1);
   QVERIFY(changedSet(changedSpy).contains(heic));
   QCOMPARE(indexedMtime(heic), sidecarTime.toSecsSinceEpoch());
+  // The .xmp file itself is not an image and must not be indexed.
+  QVERIFY(!indexedPaths().contains(sidecar));
 }
 
 int main(int argc, char *argv[]) {

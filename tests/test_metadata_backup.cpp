@@ -159,6 +159,8 @@ private slots:
   void roundTripRemovesAddedTag_ac8();
   void heicSidecarRoundTrip_ac8();
   void heicNoSidecarRestore_ac8();
+  void heicRenameRestore_ac8();
+  void heicMissingFile_ac8();
   void restoreRename_ac9();
   void restoreRenameCollision_ac9();
   void restoreSkipsMissing_ac9();
@@ -355,6 +357,71 @@ void TestMetadataBackup::heicNoSidecarRestore_ac8() {
   QVERIFY(restored.error.isEmpty());
   QVERIFY(!QFile::exists(sidecar));
   QCOMPARE(fileHash(heic), heicBefore);
+}
+
+void TestMetadataBackup::heicRenameRestore_ac8() {
+  // image-formats-heic AC-8: restoring a rename moves the HEIC sidecar back
+  // together with the image.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const QString root = QDir(temp.path()).filePath("backups");
+  const QString copied = copySampleHeic(temp);
+  QVERIFY(!copied.isEmpty());
+  const QString oldPath =
+      QDir::cleanPath(QDir(temp.path()).filePath(QStringLiteral("old.heic")));
+  QVERIFY(QFile::rename(copied, oldPath));
+  const QString oldSidecar = ImageFormats::sidecarPath(oldPath);
+  QVERIFY(writeRawSidecar(oldPath, QStringLiteral("Xmp.xmp.Rating"),
+                          QStringLiteral("3")));
+  QVERIFY(QFile::exists(oldSidecar));
+
+  auto result = MetadataBackup::begin(MetadataBackup::Operation::Rename, root);
+  QVERIFY(result.has_value());
+
+  const QString newPath =
+      QDir::cleanPath(QDir(temp.path()).filePath(QStringLiteral("new.heic")));
+  const QString newSidecar = ImageFormats::sidecarPath(newPath);
+  QVERIFY(QFile::rename(oldPath, newPath));
+  QVERIFY(QFile::rename(oldSidecar, newSidecar));
+  QVERIFY(result->recordRename(oldPath, newPath));
+
+  const QList<MetadataBackup::Info> backups = MetadataBackup::list(root);
+  QCOMPARE(backups.size(), 1);
+  const MetadataBackup::RestoreResult restored =
+      MetadataBackup::restore(backups.first().dir);
+  QCOMPARE(restored.restored, 1);
+  QVERIFY(restored.skipped.isEmpty());
+  QVERIFY(restored.error.isEmpty());
+
+  QVERIFY(QFile::exists(oldPath));
+  QVERIFY(QFile::exists(oldSidecar));
+  QVERIFY(!QFile::exists(newPath));
+  QVERIFY(!QFile::exists(newSidecar));
+  QCOMPARE(rawXmpValue(oldSidecar, QStringLiteral("Xmp.xmp.Rating")),
+           QStringLiteral("3"));
+}
+
+void TestMetadataBackup::heicMissingFile_ac8() {
+  // image-formats-heic AC-8: backupMetadata fails for a missing HEIC/HEIF file,
+  // even when an orphan sidecar exists, and writes no manifest entry.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const QString root = QDir(temp.path()).filePath("backups");
+  const QString missing =
+      QDir::cleanPath(QDir(temp.path()).filePath(QStringLiteral("missing.heic")));
+  QVERIFY(writeRawSidecar(missing, QStringLiteral("Xmp.xmp.Rating"),
+                          QStringLiteral("5")));
+  QVERIFY(QFile::exists(ImageFormats::sidecarPath(missing)));
+  QVERIFY(!QFile::exists(missing));
+
+  auto result = MetadataBackup::begin(MetadataBackup::Operation::DefaultAll,
+                                      root);
+  QVERIFY(result.has_value());
+  QVERIFY(!result->backupMetadata(missing));
+
+  const QList<MetadataBackup::Info> backups = MetadataBackup::list(root);
+  QCOMPARE(backups.size(), 1);
+  QCOMPARE(backups.first().files, 0);
 }
 
 void TestMetadataBackup::restoreRename_ac9() {
