@@ -64,6 +64,7 @@ Beyond viewing images, it serves as a comprehensive **Metadata Editor** and **Wo
 
 - **Database-Driven:** High-performance SQLite backend with caching for instant search and filtering.
 - **Persistent Navigation:** Opened root folders, including whether they were opened recursively, are restored after a restart; the gallery reloads their images from the SQLite cache without a rescan.
+- **Live Folder Watching:** Open folders are monitored with `QFileSystemWatcher`; new, changed and deleted images appear within seconds after a debounced incremental scan, with at most one scan running at a time. Removed subfolders of recursive roots stay removed across restarts.
 - **Multithreading:** Asynchronous recursive folder scanning and thumbnail generation.
 - **Cross-Platform:** Runs natively on Linux, macOS, and Windows.
 
@@ -79,6 +80,7 @@ Beyond viewing images, it serves as a comprehensive **Metadata Editor** and **Wo
 - **Smart Synchronization:** Automatically syncs metadata between standards (e.g., changing EXIF Copyright updates IPTC and XMP fields instantly).
 - **Bulk Operations:** Write default metadata (Copyright, Author) to multiple selected images at once.
 - **Smart Rename:** Bulk rename files based on their creation timestamp.
+- **Backup & Restore:** Before address lookup, default metadata writes and timestamp renaming, every affected file's Exif, IPTC and XMP data is saved as an Exiv2 `.exv` file under `<AppDataLocation>/backups` (one folder per operation with a `manifest.jsonl`; the 20 newest are kept). A failed backup skips that file unchanged. **Metadata > Restore Backup...** lists the stored operations and restores one as a whole, including old file names, without blocking the window.
 
 ### ☁️ Export & Cloud
 

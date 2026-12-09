@@ -21,9 +21,11 @@
 #include "ImageIndexer.hpp"
 #include "LoginDialog.hpp"
 #include "MapWindow.hpp"
+#include "MetadataBackup.hpp"
 #include "UploadManager.hpp"
 
 #include <QEvent> // Important for changeEvent
+#include <QFileSystemWatcher>
 #include <QFutureWatcher>
 #include <QLabel>
 #include <QListView>
@@ -33,13 +35,16 @@
 #include <QProgressDialog>
 #include <QQueue>
 #include <QSettings>
+#include <QSet>
 #include <QSplitter>
 #include <QStandardItemModel>
+#include <QTimer>
 #include <QTranslator>
 #include <QTreeView>
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include "rz_metadata.hpp"
 
@@ -85,6 +90,9 @@ private slots:
   void onFolderClicked(const QModelIndex &index);
   void onGalleryDoubleClicked(const QModelIndex &index);
   void onIndexerFinished();
+  void onDirectoryChanged(const QString &path);
+  void onWatchTimeout();
+  void onFilesChanged(const QStringList &paths);
 
   void showContextMenu(const QPoint &pos);
   void showFolderContextMenu(const QPoint &pos);
@@ -94,6 +102,7 @@ private slots:
 
   void showDefaultMetaWidget();
   void onImageChanged(const QString &path);
+  void showRestoreBackupDialog();
 
   // --- Actions ---
   void selectAllImages();
@@ -141,14 +150,35 @@ private:
     bool recursive{false};
   };
 
+  struct ScanRequest {
+    QString path;
+    bool recursive{false};
+  };
+
   QList<RootFolder> loadRootFolders() const;
   void saveRootFolders(const QList<RootFolder> &roots);
   void rememberRootFolder(const QString &path, bool recursive);
   void forgetRootFolders(const QStringList &paths);
   void restoreRootFolders();
 
+  QStringList loadExcludedFolders() const;
+  void saveExcludedFolders();
+  bool isExcluded(const QString &path) const;
+  QString navigationRootFor(const QString &path) const;
+  void removeExclusionsUnder(const QString &path);
+
+  void enqueueScan(const QString &path, bool recursive, bool front);
+  void startNextScan();
+  void clearScanQueue(const QStringList &paths);
+
   void addFolderToTree(const QString &path, bool recursive, bool select = true);
   void addSubfoldersRecursively(const QString &path, QStandardItem *parentItem);
+  void watchFolder(const QString &path);
+  void unwatchPaths(const QStringList &paths);
+  void showWatchWarning();
+  QStringList subtreePaths(QStandardItem *item) const;
+  QStandardItem *findFolderItem(const QString &path) const;
+  void syncWatchedChildren(const QString &path);
 
   /**
    * @brief Run a database maintenance job on a worker thread.
@@ -158,8 +188,30 @@ private:
    *
    * @param job Blocking database job; returns true on success.
    * @param doneMessage Status bar text shown on success.
+   * @param affectedPaths Queue entries equal to or below these paths are
+   *        discarded; an empty list discards the whole queue.
    */
-  void runDbMaintenance(std::function<bool()> job, const QString &doneMessage);
+  void runDbMaintenance(std::function<bool()> job, const QString &doneMessage,
+                        const QStringList &affectedPaths = {});
+
+  /**
+   * @brief Start a metadata backup for a bulk operation on the GUI thread.
+   *
+   * Shows an error message and returns nothing when the backup directory
+   * cannot be created; callers must not start the worker in that case.
+   */
+  std::optional<MetadataBackup> createBackup(MetadataBackup::Operation op);
+
+  /**
+   * @brief The backup root below the platform application data directory.
+   */
+  QString backupRoot() const;
+
+  /**
+   * @brief Restore one stored operation off the GUI thread and refresh the
+   * affected folders afterwards.
+   */
+  void restoreBackup(const QString &backupDir);
 
   QList<QString> getSelectedFilePaths();
 
@@ -231,6 +283,7 @@ private:
   QAction *writeGpsAct;
   QAction *writeAllAct;
   QAction *geoLookupAct;
+  QAction *restoreBackupAct;
 
   // Picture Actions
   QAction *actSelectAll;
@@ -261,5 +314,20 @@ private:
   // Uploads
   UploadManager *m_uploader;
   QProgressDialog *m_uploadProgressDlg;
-  QPointer<ImageIndexer> m_activeIndexer;
+  // folder-watch-and-metadata-backup AC-5: raw pointer, only touched on the
+  // GUI thread; the indexer is not auto-deleted and lives until its
+  // deleteLater runs.
+  ImageIndexer *m_activeIndexer{nullptr};
+
+  // --- Folder watch (AC-1 to AC-6) ---
+  QList<ScanRequest> m_scanQueue;
+  QFileSystemWatcher *m_folderWatcher{nullptr};
+  QTimer *m_watchTimer{nullptr};
+  QSet<QString> m_watchedFolders;
+  QSet<QString> m_pendingDirs;
+  bool m_watchWarningShown{false};
+  bool m_watchWarningPending{false};
+
+  // --- Persistent exclusions (AC-12) ---
+  QStringList m_excludedFolders;
 };

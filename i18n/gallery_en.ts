@@ -446,6 +446,11 @@
         <translation>Scan complete.</translation>
     </message>
     <message>
+        <location filename="../src/MainWindow.cpp" line="641"/>
+        <source>Folder monitoring is limited: some folders are not watched.</source>
+        <translation>Folder monitoring is limited: some folders are not watched.</translation>
+    </message>
+    <message>
         <location filename="../src/MainWindow.cpp" line="498"/>
         <source>Selected %1 images.</source>
         <translation>Selected %1 images.</translation>
@@ -764,6 +769,68 @@ Use the default API (Nominatim) or set up the configuration under Settings &gt; 
     <message>
         <source>Default API (Nominatim)</source>
         <translation>Default API (Nominatim)</translation>
+    </message>
+    <message>
+        <source>Restore Backup...</source>
+        <translation>Restore Backup...</translation>
+    </message>
+    <message>
+        <source>Backup</source>
+        <translation>Backup</translation>
+    </message>
+    <message>
+        <source>The backup could not be created:
+%1</source>
+        <translation>The backup could not be created:
+%1</translation>
+    </message>
+    <message>
+        <source>The backup could not be restored:
+%1</source>
+        <translation>The backup could not be restored:
+%1</translation>
+    </message>
+    <message>
+        <source>Restore failed.</source>
+        <translation>Restore failed.</translation>
+    </message>
+    <message>
+        <source>Backup Results</source>
+        <translation>Backup Results</translation>
+    </message>
+    <message>
+        <source>Updated: %1
+Skipped (backup failed): %2</source>
+        <translation>Updated: %1
+Skipped (backup failed): %2</translation>
+    </message>
+    <message>
+        <source>Skipped (backup failed): %1</source>
+        <translation>Skipped (backup failed): %1</translation>
+    </message>
+    <message>
+        <source>Restoring backup...</source>
+        <translation>Restoring backup...</translation>
+    </message>
+    <message>
+        <source>Restore Backup</source>
+        <translation>Restore Backup</translation>
+    </message>
+    <message>
+        <source>Restored %1 files.</source>
+        <translation>Restored %1 files.</translation>
+    </message>
+    <message>
+        <source>Restored %1 files.
+Skipped %2 files:
+%3</source>
+        <translation>Restored %1 files.
+Skipped %2 files:
+%3</translation>
+    </message>
+    <message>
+        <source>Restore finished.</source>
+        <translation>Restore finished.</translation>
     </message>
 </context>
 <context>
@@ -1139,6 +1206,57 @@ Use the default API (Nominatim) or set up the configuration under Settings &gt; 
         <location filename="../src/picture_widget.cpp" line="801"/>
         <source>Unknown error occurred while saving.</source>
         <translation>Unknown error occurred while saving.</translation>
+    </message>
+</context>
+<context>
+    <name>RestoreBackupDialog</name>
+    <message>
+        <source>Restore Backup</source>
+        <translation>Restore Backup</translation>
+    </message>
+    <message>
+        <source>Time</source>
+        <translation>Time</translation>
+    </message>
+    <message>
+        <source>Operation</source>
+        <translation>Operation</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>Address lookup</source>
+        <translation>Address lookup</translation>
+    </message>
+    <message>
+        <source>Default copyright</source>
+        <translation>Default copyright</translation>
+    </message>
+    <message>
+        <source>Default GPS</source>
+        <translation>Default GPS</translation>
+    </message>
+    <message>
+        <source>Default all</source>
+        <translation>Default all</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Rename</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>Restore</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Restore the selected backup? The metadata of the affected files is replaced.</source>
+        <translation>Restore the selected backup? The metadata of the affected files is replaced.</translation>
     </message>
 </context>
 </TS>

@@ -26,6 +26,8 @@
 #include "LoginDialog.hpp"
 #include "MainWindow.hpp"
 #include "MapWindow.hpp"
+#include "MetadataBackup.hpp"
+#include "RestoreBackupDialog.hpp"
 #include "ThumbnailDelegate.hpp"
 #include "picture_widget.h"
 #include "regeocode/adapter_registry.hpp"
@@ -42,6 +44,7 @@
 #include <QFileDialog>
 #include <QFileIconProvider>
 #include <QGuiApplication>
+#include <QHash>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QMenuBar>
@@ -66,6 +69,19 @@
 static QString normalizedPath(const QString &path) {
   return QDir::cleanPath(QDir(path).absolutePath());
 }
+
+// folder-watch-and-metadata-backup AC-12: path comparisons use an appended
+// '/', so "/a/b" does not match "/a/bc".
+static bool isPathAtOrBelow(const QString &path, const QString &folder) {
+  if (path == folder)
+    return true;
+  const QString prefix = folder.endsWith('/') ? folder : folder + '/';
+  return path.startsWith(prefix);
+}
+
+// Item role of a navigation root that stores whether it was opened
+// recursively.
+static constexpr int kRecursiveRole = Qt::UserRole + 1;
 
 // --- Helper for syncing the default structure ---
 static void synchronizeMetaStruct(RzMetadata::DefaultMetaStruct &meta) {
@@ -131,6 +147,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   setupDatabase();
   setupUi();
   createMenu();
+  m_excludedFolders = loadExcludedFolders();
   restoreRootFolders();
 
   // --- LOAD LANGUAGE ---
@@ -147,6 +164,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   // Here the language is applied
   loadLanguage(savedLang);
 
+  // folder-watch-and-metadata-backup AC-6: the watcher limit warning is shown
+  // after the language is loaded and the restored scans' status. While a scan
+  // is running or queued, onIndexerFinished() reports it instead, so the
+  // "Scan complete." text cannot overwrite it.
+  if (!m_activeIndexer && m_scanQueue.isEmpty())
+    showWatchWarning();
+
   resize(1200, 800);
 }
 
@@ -160,7 +184,14 @@ MainWindow::~MainWindow() {
   if (m_activeIndexer) {
     m_activeIndexer->cancel();
   }
-  QThreadPool::globalInstance()->waitForDone(3000);
+  // folder-watch-and-metadata-backup AC-5: the indexer is not auto-deleted by
+  // the thread pool. Once waitForDone() reports that its run() returned, the
+  // object is deleted here; otherwise the deferred delete of the finished
+  // signal still owns it.
+  if (QThreadPool::globalInstance()->waitForDone(3000) && m_activeIndexer) {
+    delete m_activeIndexer;
+    m_activeIndexer = nullptr;
+  }
 }
 
 void MainWindow::setupDatabase() { DatabaseManager::instance().init(); }
@@ -173,6 +204,16 @@ void MainWindow::changeEvent(QEvent *event) {
 }
 
 void MainWindow::setupUi() {
+  // folder-watch-and-metadata-backup AC-1, AC-5: events are debounced before
+  // they turn into scans; at most one scan runs at a time (see startNextScan).
+  m_folderWatcher = new QFileSystemWatcher(this);
+  connect(m_folderWatcher, &QFileSystemWatcher::directoryChanged, this,
+          &MainWindow::onDirectoryChanged);
+  m_watchTimer = new QTimer(this);
+  m_watchTimer->setSingleShot(true);
+  m_watchTimer->setInterval(1500);
+  connect(m_watchTimer, &QTimer::timeout, this, &MainWindow::onWatchTimeout);
+
   m_splitter = new QSplitter(this);
   setCentralWidget(m_splitter);
 
@@ -285,6 +326,18 @@ void MainWindow::createMenu() {
       m_folderModel->removeRows(0, m_folderModel->rowCount());
       m_galleryModel->clearFolder();
       saveRootFolders({});
+      // folder-watch-and-metadata-backup AC-6, AC-12: the cache clear also
+      // stops watching every folder and drops the stored exclusions.
+      m_excludedFolders.clear();
+      saveExcludedFolders();
+      m_pendingDirs.clear();
+      // folder-watch-and-metadata-backup AC-6: the cache clear resets the
+      // watcher limit warning as well.
+      m_watchWarningShown = false;
+      m_watchWarningPending = false;
+      if (m_watchTimer)
+        m_watchTimer->stop();
+      unwatchPaths(m_watchedFolders.values());
       QPixmapCache::clear();
       runDbMaintenance([]() { return DatabaseManager::instance().clearDatabase(); },
                        tr("Database cache cleared."));
@@ -312,6 +365,10 @@ void MainWindow::createMenu() {
       metaMenu->addAction(tr("Address lookup for selected pictures"));
   connect(geoLookupAct, &QAction::triggered, this,
           &MainWindow::startGeoNamesLookup);
+  metaMenu->addSeparator();
+  restoreBackupAct = metaMenu->addAction(tr("Restore Backup..."));
+  connect(restoreBackupAct, &QAction::triggered, this,
+          &MainWindow::showRestoreBackupDialog);
 
   // Pictures
   picMenu = menuBar()->addMenu(tr("&Pictures"));
@@ -413,6 +470,7 @@ void MainWindow::retranslateUi() {
   writeAllAct->setText(tr("Write ALL default Metadata to selected"));
   geoLookupAct->setText(
       tr("Address lookup for selected pictures (OpenStreetMap)"));
+  restoreBackupAct->setText(tr("Restore Backup..."));
 
   picMenu->setTitle(tr("&Pictures"));
   viewMenu->setTitle(tr("View Options"));
@@ -501,18 +559,13 @@ void MainWindow::openSrcFolder() {
                                                   QDir::homePath());
   if (dir.isEmpty())
     return;
+  // folder-watch-and-metadata-backup AC-12: opening a folder removes the
+  // exclusions at or below it, so the folder becomes visible again.
+  removeExclusionsUnder(dir);
   addFolderToTree(dir, false);
   rememberRootFolder(dir, false);
   m_statusLabel->setText(tr("Scanning: ") + dir);
-  if (m_activeIndexer) {
-    m_activeIndexer->cancel();
-  }
-  ImageIndexer *indexer = new ImageIndexer(dir);
-  m_activeIndexer = indexer;
-  indexer->setAutoDelete(true);
-  connect(indexer, &ImageIndexer::finished, this,
-          &MainWindow::onIndexerFinished);
-  QThreadPool::globalInstance()->start(indexer);
+  enqueueScan(dir, false, true);
 }
 
 void MainWindow::openSrcFolderRekursive() {
@@ -520,18 +573,11 @@ void MainWindow::openSrcFolderRekursive() {
       this, tr("Open Folder (Recursive)"), QDir::homePath());
   if (dir.isEmpty())
     return;
+  removeExclusionsUnder(dir);
   addFolderToTree(dir, true);
   rememberRootFolder(dir, true);
   m_statusLabel->setText(tr("Scanning recursively: ") + dir);
-  if (m_activeIndexer) {
-    m_activeIndexer->cancel();
-  }
-  ImageIndexer *indexer = new ImageIndexer(dir);
-  m_activeIndexer = indexer;
-  indexer->setAutoDelete(true);
-  connect(indexer, &ImageIndexer::finished, this,
-          &MainWindow::onIndexerFinished);
-  QThreadPool::globalInstance()->start(indexer);
+  enqueueScan(dir, true, true);
 }
 
 QList<MainWindow::RootFolder> MainWindow::loadRootFolders() const {
@@ -602,6 +648,334 @@ void MainWindow::restoreRootFolders() {
     if (!QDir(root.path).exists())
       continue;
     addFolderToTree(root.path, root.recursive, false);
+    // folder-watch-and-metadata-backup AC-4: scan the restored roots in the
+    // background in the mode they were saved with; the UI stays usable.
+    enqueueScan(root.path, root.recursive, false);
+  }
+}
+
+QStringList MainWindow::loadExcludedFolders() const {
+  QStringList result;
+  // folder-watch-and-metadata-backup AC-12: exclusions are stored as a
+  // QSettings array, like the navigation roots.
+  const int size = m_settings->beginReadArray("Navigation/excluded");
+  for (int i = 0; i < size; ++i) {
+    m_settings->setArrayIndex(i);
+    const QString path = m_settings->value("path").toString();
+    if (!path.isEmpty())
+      result.append(normalizedPath(path));
+  }
+  m_settings->endArray();
+  return result;
+}
+
+void MainWindow::saveExcludedFolders() {
+  // Remove the old array first, otherwise stale entries survive.
+  m_settings->remove("Navigation/excluded");
+  m_settings->beginWriteArray("Navigation/excluded",
+                              static_cast<int>(m_excludedFolders.size()));
+  for (int i = 0; i < m_excludedFolders.size(); ++i) {
+    m_settings->setArrayIndex(i);
+    m_settings->setValue("path", m_excludedFolders.at(i));
+  }
+  m_settings->endArray();
+}
+
+QString MainWindow::navigationRootFor(const QString &path) const {
+  // The navigation root containing @p path is the deepest top-level entry
+  // equal to or above it; an empty result means the path is not in the tree.
+  const QString clean = normalizedPath(path);
+  QString best;
+  for (int row = 0; row < m_folderModel->rowCount(); ++row) {
+    QStandardItem *rootItem = m_folderModel->item(row);
+    if (!rootItem)
+      continue;
+    const QString root =
+        normalizedPath(rootItem->data(Qt::UserRole).toString());
+    if (root.isEmpty() || !isPathAtOrBelow(clean, root))
+      continue;
+    if (root.size() > best.size())
+      best = root;
+  }
+  return best;
+}
+
+bool MainWindow::isExcluded(const QString &path) const {
+  // folder-watch-and-metadata-backup AC-12: an exclusion E applies to a path P
+  // only when P is at or below E and the navigation root containing P lies
+  // above E. A root the user opened at or below E is therefore not excluded.
+  const QString clean = normalizedPath(path);
+  const QString root = navigationRootFor(clean);
+  if (root.isEmpty())
+    return false;
+  for (const QString &folder : m_excludedFolders) {
+    if (isPathAtOrBelow(root, folder))
+      continue;
+    if (isPathAtOrBelow(clean, folder))
+      return true;
+  }
+  return false;
+}
+
+void MainWindow::removeExclusionsUnder(const QString &path) {
+  const QString clean = normalizedPath(path);
+  QStringList kept;
+  for (const QString &folder : m_excludedFolders) {
+    if (isPathAtOrBelow(folder, clean))
+      continue;
+    kept.append(folder);
+  }
+  if (kept.size() != m_excludedFolders.size()) {
+    m_excludedFolders = kept;
+    saveExcludedFolders();
+  }
+}
+
+void MainWindow::enqueueScan(const QString &path, bool recursive, bool front) {
+  const QString clean = normalizedPath(path);
+  // folder-watch-and-metadata-backup AC-12: excluded folders are not scanned.
+  if (isExcluded(clean))
+    return;
+  for (int i = 0; i < m_scanQueue.size(); ++i) {
+    if (m_scanQueue.at(i).path != clean)
+      continue;
+    // A recursive entry covers a non-recursive one for the same folder.
+    m_scanQueue[i].recursive = m_scanQueue.at(i).recursive || recursive;
+    if (front)
+      m_scanQueue.move(i, 0);
+    startNextScan();
+    return;
+  }
+  const ScanRequest request{clean, recursive};
+  if (front)
+    m_scanQueue.prepend(request);
+  else
+    m_scanQueue.append(request);
+  startNextScan();
+}
+
+void MainWindow::startNextScan() {
+  // folder-watch-and-metadata-backup AC-5: never run more than one indexer.
+  if (m_activeIndexer)
+    return;
+  while (!m_scanQueue.isEmpty()) {
+    const ScanRequest request = m_scanQueue.takeFirst();
+    if (isExcluded(request.path))
+      continue;
+    // folder-watch-and-metadata-backup AC-12: the indexer only receives the
+    // exclusions strictly below the scanned root. An exclusion above the root
+    // belongs to the navigation root, not to this scan.
+    QStringList exclusions;
+    for (const QString &folder : m_excludedFolders) {
+      if (folder != request.path && isPathAtOrBelow(folder, request.path))
+        exclusions.append(folder);
+    }
+    ImageIndexer *indexer =
+        new ImageIndexer(request.path, request.recursive, exclusions);
+    m_activeIndexer = indexer;
+    // folder-watch-and-metadata-backup AC-5: the indexer is a QObject of the
+    // GUI thread and must not be deleted by the pool thread. The completion
+    // handler clears the pointer first; the deferred delete follows it, so a
+    // dangling pointer is never handed to cancel() or startNextScan().
+    indexer->setAutoDelete(false);
+    connect(
+        indexer, &ImageIndexer::finished, this,
+        [this, indexer]() {
+          // Only a pointer that still names this indexer is cleared; the rest
+          // of the completion handling runs after it.
+          if (m_activeIndexer != indexer)
+            return;
+          m_activeIndexer = nullptr;
+          onIndexerFinished();
+        },
+        Qt::QueuedConnection);
+    connect(indexer, &ImageIndexer::finished, indexer, &QObject::deleteLater);
+    connect(indexer, &ImageIndexer::filesChanged, this,
+            &MainWindow::onFilesChanged);
+    QThreadPool::globalInstance()->start(indexer);
+    return;
+  }
+}
+
+void MainWindow::clearScanQueue(const QStringList &paths) {
+  if (paths.isEmpty()) {
+    m_scanQueue.clear();
+    m_pendingDirs.clear();
+    return;
+  }
+  QStringList normalized;
+  for (const QString &path : paths)
+    normalized.append(normalizedPath(path));
+  const auto isAffected = [&normalized](const QString &path) {
+    for (const QString &folder : normalized) {
+      if (path == folder)
+        return true;
+      const QString prefix = folder.endsWith('/') ? folder : folder + '/';
+      if (path.startsWith(prefix))
+        return true;
+    }
+    return false;
+  };
+  QList<ScanRequest> kept;
+  for (const ScanRequest &request : m_scanQueue) {
+    if (!isAffected(request.path))
+      kept.append(request);
+  }
+  m_scanQueue = kept;
+  QSet<QString> pending;
+  for (const QString &dir : m_pendingDirs) {
+    if (!isAffected(dir))
+      pending.insert(dir);
+  }
+  m_pendingDirs = pending;
+}
+
+void MainWindow::watchFolder(const QString &path) {
+  if (!m_folderWatcher)
+    return;
+  const QString cleanPath = normalizedPath(path);
+  if (m_watchedFolders.contains(cleanPath))
+    return;
+  if (m_folderWatcher->addPath(cleanPath)) {
+    m_watchedFolders.insert(cleanPath);
+    return;
+  }
+  // folder-watch-and-metadata-backup AC-1, AC-6: a folder that cannot be
+  // watched (for example because the inotify limit is reached) is logged once
+  // and reported after the scan status; the application keeps running without
+  // watching it.
+  if (!m_watchWarningShown) {
+    m_watchWarningShown = true;
+    qWarning() << "[Watch] Cannot watch folder:" << cleanPath;
+  }
+  m_watchWarningPending = true;
+}
+
+void MainWindow::unwatchPaths(const QStringList &paths) {
+  // folder-watch-and-metadata-backup AC-6: without a watcher there is nothing
+  // to remove; removePaths() is only called with a non-empty list and the
+  // watched set stays in step with the watcher.
+  if (!m_folderWatcher)
+    return;
+  QStringList toRemove;
+  for (const QString &path : paths) {
+    const QString cleanPath = normalizedPath(path);
+    if (m_watchedFolders.remove(cleanPath))
+      toRemove.append(cleanPath);
+  }
+  if (!toRemove.isEmpty())
+    m_folderWatcher->removePaths(toRemove);
+}
+
+void MainWindow::showWatchWarning() {
+  if (!m_watchWarningPending)
+    return;
+  m_watchWarningPending = false;
+  m_statusLabel->setText(
+      tr("Folder monitoring is limited: some folders are not watched."));
+}
+
+QStringList MainWindow::subtreePaths(QStandardItem *item) const {
+  QStringList paths;
+  if (!item)
+    return paths;
+  const QString path = item->data(Qt::UserRole).toString();
+  if (!path.isEmpty())
+    paths.append(normalizedPath(path));
+  for (int row = 0; row < item->rowCount(); ++row)
+    paths.append(subtreePaths(item->child(row)));
+  return paths;
+}
+
+QStandardItem *MainWindow::findFolderItem(const QString &path) const {
+  const QString cleanPath = normalizedPath(path);
+  std::function<QStandardItem *(QStandardItem *, const QString &)> find =
+      [&find](QStandardItem *parent, const QString &target)
+      -> QStandardItem * {
+    if (!parent)
+      return nullptr;
+    for (int row = 0; row < parent->rowCount(); ++row) {
+      QStandardItem *child = parent->child(row);
+      if (!child)
+        continue;
+      if (normalizedPath(child->data(Qt::UserRole).toString()) == target)
+        return child;
+      if (QStandardItem *found = find(child, target))
+        return found;
+    }
+    return nullptr;
+  };
+  for (int row = 0; row < m_folderModel->rowCount(); ++row) {
+    QStandardItem *root = m_folderModel->item(row);
+    if (!root)
+      continue;
+    if (normalizedPath(root->data(Qt::UserRole).toString()) == cleanPath)
+      return root;
+    if (QStandardItem *found = find(root, cleanPath))
+      return found;
+  }
+  return nullptr;
+}
+
+void MainWindow::syncWatchedChildren(const QString &path) {
+  const QString cleanPath = normalizedPath(path);
+  QStandardItem *item = findFolderItem(cleanPath);
+  if (!item)
+    return;
+  // Only a recursive root keeps its visible subtree in sync with the disk.
+  bool recursiveSubtree = false;
+  for (QStandardItem *current = item; current;
+       current = current->parent()) {
+    if (current->data(kRecursiveRole).toBool()) {
+      recursiveSubtree = true;
+      break;
+    }
+  }
+  if (!recursiveSubtree)
+    return;
+
+  QSet<QString> diskDirs;
+  QDir dir(cleanPath);
+  dir.setFilter(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+  for (const QFileInfo &entry : dir.entryInfoList()) {
+    const QString childPath = normalizedPath(entry.absoluteFilePath());
+    if (!isExcluded(childPath))
+      diskDirs.insert(childPath);
+  }
+
+  QHash<QString, QStandardItem *> known;
+  for (int row = 0; row < item->rowCount(); ++row) {
+    QStandardItem *child = item->child(row);
+    if (!child)
+      continue;
+    known.insert(normalizedPath(child->data(Qt::UserRole).toString()), child);
+  }
+
+  QFileIconProvider iconProvider;
+  for (const QString &childPath : diskDirs) {
+    if (known.contains(childPath))
+      continue;
+    QStandardItem *subItem = new QStandardItem(
+        iconProvider.icon(QFileIconProvider::Folder),
+        QFileInfo(childPath).fileName());
+    subItem->setData(childPath, Qt::UserRole);
+    item->appendRow(subItem);
+    watchFolder(childPath);
+    addSubfoldersRecursively(childPath, subItem);
+    // folder-watch-and-metadata-backup AC-1, AC-3: a newly appeared subfolder
+    // is indexed recursively, so its images show up without opening it.
+    enqueueScan(childPath, true, false);
+  }
+
+  for (auto it = known.constBegin(); it != known.constEnd(); ++it) {
+    if (diskDirs.contains(it.key()))
+      continue;
+    unwatchPaths(subtreePaths(it.value()));
+    item->removeRow(it.value()->row());
+    // folder-watch-and-metadata-backup AC-3: a vanished subtree still has rows
+    // for its nested folders in the database. A recursive scan of the vanished
+    // path sees no files and deletes them.
+    enqueueScan(it.key(), true, false);
   }
 }
 
@@ -620,6 +994,7 @@ void MainWindow::addFolderToTree(const QString &path, bool recursive,
     if (entry && normalizedPath(entry->data(Qt::UserRole).toString()) ==
                      cleanPath) {
       insertRow = row;
+      unwatchPaths(subtreePaths(entry));
       m_folderModel->removeRow(row);
       break;
     }
@@ -629,7 +1004,11 @@ void MainWindow::addFolderToTree(const QString &path, bool recursive,
   QStandardItem *rootItem = new QStandardItem(
       iconProvider.icon(QFileIconProvider::Folder), dir.dirName());
   rootItem->setData(cleanPath, Qt::UserRole);
+  rootItem->setData(recursive, kRecursiveRole);
   m_folderModel->insertRow(insertRow, rootItem);
+  // folder-watch-and-metadata-backup AC-1: every folder of the tree is
+  // watched; a recursive root is filled and watched recursively.
+  watchFolder(cleanPath);
   if (recursive)
     addSubfoldersRecursively(path, rootItem);
   m_treeView->expand(rootItem->index());
@@ -645,11 +1024,17 @@ void MainWindow::addSubfoldersRecursively(const QString &path,
   QFileIconProvider iconProvider;
   dir.setFilter(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
   for (const QFileInfo &entry : dir.entryInfoList()) {
+    const QString childPath = normalizedPath(entry.absoluteFilePath());
+    // folder-watch-and-metadata-backup AC-12: removed subfolders stay hidden.
+    if (isExcluded(childPath))
+      continue;
     QStandardItem *subItem = new QStandardItem(
         iconProvider.icon(QFileIconProvider::Folder), entry.fileName());
-    subItem->setData(entry.absoluteFilePath(), Qt::UserRole);
+    subItem->setData(childPath, Qt::UserRole);
+    subItem->setData(false, kRecursiveRole);
     parentItem->appendRow(subItem);
-    addSubfoldersRecursively(entry.absoluteFilePath(), subItem);
+    watchFolder(childPath);
+    addSubfoldersRecursively(childPath, subItem);
   }
 }
 
@@ -693,6 +1078,7 @@ void MainWindow::removeSelectedAlbums() {
   QList<QPersistentModelIndex> albums;
   QStringList paths;
   QStringList rootPaths;
+  QStringList exclusions;
   for (const QModelIndex &index : selected) {
     if (hasSelectedAncestor(index))
       continue;
@@ -704,6 +1090,10 @@ void MainWindow::removeSelectedAlbums() {
     // are forgotten from the saved navigation list.
     if (!index.parent().isValid())
       rootPaths.append(path);
+    else
+      // folder-watch-and-metadata-backup AC-12: removed subfolders of a
+      // recursive root stay excluded across restarts.
+      exclusions.append(path);
   }
 
   if (QMessageBox::question(
@@ -725,23 +1115,41 @@ void MainWindow::removeSelectedAlbums() {
     }
   }
 
+  bool exclusionsChanged = false;
+  for (const QString &path : exclusions) {
+    if (isExcluded(path))
+      continue;
+    m_excludedFolders.append(path);
+    exclusionsChanged = true;
+  }
+  if (exclusionsChanged)
+    saveExcludedFolders();
+
   for (const QPersistentModelIndex &album : albums) {
-    if (album.isValid())
-      m_folderModel->removeRow(album.row(), album.parent());
+    if (!album.isValid())
+      continue;
+    // folder-watch-and-metadata-backup AC-6: stop watching the removed
+    // subtree before its tree entries disappear.
+    unwatchPaths(subtreePaths(m_folderModel->itemFromIndex(album)));
+    m_folderModel->removeRow(album.row(), album.parent());
   }
 
   forgetRootFolders(rootPaths);
 
   runDbMaintenance(
       [paths]() { return DatabaseManager::instance().deleteFolders(paths); },
-      tr("Album removed."));
+      tr("Album removed."), paths);
 }
 
 void MainWindow::runDbMaintenance(std::function<bool()> job,
-                                  const QString &doneMessage) {
+                                  const QString &doneMessage,
+                                  const QStringList &affectedPaths) {
   if (m_activeIndexer) {
     m_activeIndexer->cancel();
   }
+  // folder-watch-and-metadata-backup AC-6: discard the queued scans of the
+  // affected folders. An empty list (cache clear) discards all of them.
+  clearScanQueue(affectedPaths);
   m_statusLabel->setText(tr("Updating database..."));
   QtConcurrent::run(std::move(job))
       .then(this, [this, doneMessage](bool ok) {
@@ -765,8 +1173,54 @@ void MainWindow::onGalleryDoubleClicked(const QModelIndex &index) {
 }
 
 void MainWindow::onIndexerFinished() {
-  m_statusLabel->setText(tr("Scan complete."));
   m_galleryModel->select();
+  // folder-watch-and-metadata-backup AC-5: report completion only when no
+  // further scan is queued; the next one starts right below.
+  if (m_scanQueue.isEmpty()) {
+    m_statusLabel->setText(tr("Scan complete."));
+    // The watcher limit warning is shown after the scan status, so it is not
+    // overwritten immediately.
+    showWatchWarning();
+  }
+  startNextScan();
+}
+
+void MainWindow::onFilesChanged(const QStringList &paths) {
+  // folder-watch-and-metadata-backup AC-2: a changed file gets a fresh
+  // preview; the gallery reload follows in onIndexerFinished().
+  for (const QString &path : paths)
+    QPixmapCache::remove("thumb_" + path);
+}
+
+void MainWindow::onDirectoryChanged(const QString &path) {
+  const QString cleanPath = normalizedPath(path);
+  if (isExcluded(cleanPath))
+    return;
+  // folder-watch-and-metadata-backup AC-5: debounce a burst of file system
+  // events into one scan per folder.
+  m_pendingDirs.insert(cleanPath);
+  if (m_watchTimer)
+    m_watchTimer->start();
+}
+
+void MainWindow::onWatchTimeout() {
+  const QSet<QString> pending = m_pendingDirs;
+  m_pendingDirs.clear();
+  for (const QString &path : pending) {
+    if (isExcluded(path))
+      continue;
+    if (QDir(path).exists()) {
+      syncWatchedChildren(path);
+      enqueueScan(path, false, false);
+    } else {
+      // folder-watch-and-metadata-backup AC-3: a vanished folder that is a
+      // recursive root is scanned recursively, so the rows of its whole
+      // subtree are deleted.
+      const QStandardItem *item = findFolderItem(path);
+      const bool recursive = item && item->data(kRecursiveRole).toBool();
+      enqueueScan(path, recursive, false);
+    }
+  }
 }
 
 void MainWindow::onImageChanged(const QString &path) {
@@ -780,6 +1234,78 @@ void MainWindow::onImageChanged(const QString &path) {
     qWarning() << "[DB] updateSummary failed for" << path;
   }
   m_galleryModel->select();
+}
+
+QString MainWindow::backupRoot() const {
+  return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+         "/backups";
+}
+
+std::optional<MetadataBackup>
+MainWindow::createBackup(MetadataBackup::Operation op) {
+  // folder-watch-and-metadata-backup AC-7: the backup is created on the GUI
+  // thread before the worker starts; a failure prevents the operation.
+  auto result = MetadataBackup::begin(op, backupRoot());
+  if (!result) {
+    QMessageBox::warning(
+        this, tr("Backup"),
+        tr("The backup could not be created:\n%1").arg(result.error()));
+    return std::nullopt;
+  }
+  return std::move(*result);
+}
+
+void MainWindow::showRestoreBackupDialog() {
+  RestoreBackupDialog dialog(backupRoot(), this);
+  if (dialog.exec() != QDialog::Accepted)
+    return;
+  const QString dir = dialog.selectedBackupDir();
+  if (!dir.isEmpty())
+    restoreBackup(dir);
+}
+
+void MainWindow::restoreBackup(const QString &backupDir) {
+  // folder-watch-and-metadata-backup AC-11: restoring runs off the GUI thread
+  // through QtConcurrent; the window stays responsive.
+  m_statusLabel->setText(tr("Restoring backup..."));
+  QtConcurrent::run(
+      [backupDir]() { return MetadataBackup::restore(backupDir); })
+      .then(this, [this](MetadataBackup::RestoreResult result) {
+        if (!result.error.isEmpty()) {
+          m_statusLabel->setText(tr("Restore failed."));
+          QMessageBox::warning(
+              this, tr("Restore Backup"),
+              tr("The backup could not be restored:\n%1").arg(result.error));
+          return;
+        }
+        QStringList folders;
+        for (const QString &path : result.changedPaths) {
+          QPixmapCache::remove("thumb_" + path);
+          const QString folder =
+              normalizedPath(QFileInfo(path).absolutePath());
+          if (!folders.contains(folder))
+            folders.append(folder);
+        }
+        // folder-watch-and-metadata-backup AC-9: rescan the affected folders
+        // non-recursively so the database and the gallery show the restored
+        // metadata and names.
+        for (const QString &folder : folders)
+          enqueueScan(folder, false, false);
+        m_galleryModel->select();
+        m_statusLabel->setText(tr("Restore finished."));
+        if (result.skipped.isEmpty()) {
+          QMessageBox::information(this, tr("Restore Backup"),
+                                   tr("Restored %1 files.")
+                                       .arg(result.restored));
+        } else {
+          QMessageBox::warning(
+              this, tr("Restore Backup"),
+              tr("Restored %1 files.\nSkipped %2 files:\n%3")
+                  .arg(result.restored)
+                  .arg(result.skipped.size())
+                  .arg(result.skipped.join('\n')));
+        }
+      });
 }
 
 void MainWindow::selectAllImages() {
@@ -814,10 +1340,14 @@ void MainWindow::renameSelectedImages() {
     QMessageBox::information(this, tr("Rename"), tr("No images selected."));
     return;
   }
+  const auto backupOpt = createBackup(MetadataBackup::Operation::Rename);
+  if (!backupOpt)
+    return;
   m_statusLabel->setText(tr("Renaming %1 images...").arg(files.size()));
   QPointer<MainWindow> safeThis(this);
 
-  (void)QtConcurrent::run([safeThis, files]() {
+  (void)QtConcurrent::run([safeThis, files,
+                           backup = *backupOpt]() mutable {
     QVector<RenamedItem> renamed;
     renamed.reserve(files.size());
     int failed = 0;
@@ -825,16 +1355,23 @@ void MainWindow::renameSelectedImages() {
     for (const QString &oldPath : files) {
       Photo p(oldPath);
       auto [success, newPath] = p.renameImageToTimestamp();
-      if (success) {
-        renamed.push_back(
-            {oldPath, newPath, QFileInfo(newPath).fileName()});
-      } else {
+      if (!success) {
         failed++;
+        continue;
       }
+      // folder-watch-and-metadata-backup AC-7: a rename without a manifest
+      // entry cannot be undone, so it is reverted and counted as failed.
+      if (newPath != oldPath && !backup.recordRename(oldPath, newPath)) {
+        if (!QFile::rename(newPath, oldPath))
+          qWarning() << "[Backup] Cannot rename back:" << newPath;
+        failed++;
+        continue;
+      }
+      renamed.push_back({oldPath, newPath, QFileInfo(newPath).fileName()});
     }
 
     QMetaObject::invokeMethod(
-        safeThis,
+        QCoreApplication::instance(),
         [safeThis, renamed = std::move(renamed), failed]() {
           if (!safeThis)
             return;
@@ -900,15 +1437,27 @@ void MainWindow::writeDefaultCopyrightToSelection() {
   QList<QString> files = getSelectedFilePaths();
   if (files.isEmpty())
     return;
+  const auto backupOpt =
+      createBackup(MetadataBackup::Operation::DefaultCopyright);
+  if (!backupOpt)
+    return;
 
   m_statusLabel->setText(
       tr("Writing default Copyright to %1 images...").arg(files.size()));
   QPointer<MainWindow> safeThis(this);
 
-  (void)QtConcurrent::run([safeThis, files, cpMeta]() {
+  (void)QtConcurrent::run([safeThis, files, cpMeta,
+                           backup = *backupOpt]() mutable {
     QVector<UpdatedMetaItem> updated;
     updated.reserve(files.size());
+    int failed = 0;
     for (const QString &path : files) {
+      // folder-watch-and-metadata-backup AC-7: a file whose backup fails is
+      // skipped unchanged and counted as failed.
+      if (!backup.backupMetadata(path)) {
+        failed++;
+        continue;
+      }
       Photo p(path);
       if (p.writeAllMetadata(cpMeta)) {
         const auto summary = p.readSummary();
@@ -918,8 +1467,8 @@ void MainWindow::writeDefaultCopyrightToSelection() {
       }
     }
     QMetaObject::invokeMethod(
-        safeThis,
-        [safeThis, updated = std::move(updated)]() {
+        QCoreApplication::instance(),
+        [safeThis, updated = std::move(updated), failed]() {
           if (!safeThis)
             return;
           QSqlDatabase &db = DatabaseManager::instance().getDb();
@@ -940,6 +1489,13 @@ void MainWindow::writeDefaultCopyrightToSelection() {
           safeThis->m_statusLabel->setText(
               safeThis->tr("Updated Copyright in %1 images.")
                   .arg(updated.size()));
+          if (failed > 0) {
+            QMessageBox::warning(
+                safeThis, safeThis->tr("Backup Results"),
+                safeThis->tr("Updated: %1\nSkipped (backup failed): %2")
+                    .arg(updated.size())
+                    .arg(failed));
+          }
         },
         Qt::QueuedConnection);
   });
@@ -961,15 +1517,26 @@ void MainWindow::writeDefaultGpsToSelection() {
   QList<QString> files = getSelectedFilePaths();
   if (files.isEmpty())
     return;
+  const auto backupOpt = createBackup(MetadataBackup::Operation::DefaultGps);
+  if (!backupOpt)
+    return;
 
   m_statusLabel->setText(
       tr("Writing default GPS to %1 images...").arg(files.size()));
   QPointer<MainWindow> safeThis(this);
 
-  (void)QtConcurrent::run([safeThis, files, gpsMeta]() {
+  (void)QtConcurrent::run([safeThis, files, gpsMeta,
+                           backup = *backupOpt]() mutable {
     QVector<UpdatedMetaItem> updated;
     updated.reserve(files.size());
+    int failed = 0;
     for (const QString &path : files) {
+      // folder-watch-and-metadata-backup AC-7: a file whose backup fails is
+      // skipped unchanged and counted as failed.
+      if (!backup.backupMetadata(path)) {
+        failed++;
+        continue;
+      }
       Photo p(path);
       if (p.writeAllMetadata(gpsMeta)) {
         const auto summary = p.readSummary();
@@ -979,8 +1546,8 @@ void MainWindow::writeDefaultGpsToSelection() {
       }
     }
     QMetaObject::invokeMethod(
-        safeThis,
-        [safeThis, updated = std::move(updated)]() {
+        QCoreApplication::instance(),
+        [safeThis, updated = std::move(updated), failed]() {
           if (!safeThis)
             return;
           QSqlDatabase &db = DatabaseManager::instance().getDb();
@@ -1000,6 +1567,13 @@ void MainWindow::writeDefaultGpsToSelection() {
           safeThis->m_galleryModel->select();
           safeThis->m_statusLabel->setText(
               safeThis->tr("Updated GPS in %1 images.").arg(updated.size()));
+          if (failed > 0) {
+            QMessageBox::warning(
+                safeThis, safeThis->tr("Backup Results"),
+                safeThis->tr("Updated: %1\nSkipped (backup failed): %2")
+                    .arg(updated.size())
+                    .arg(failed));
+          }
         },
         Qt::QueuedConnection);
   });
@@ -1009,16 +1583,27 @@ void MainWindow::writeAllDefaultsToSelection() {
   QList<QString> files = getSelectedFilePaths();
   if (files.isEmpty())
     return;
+  const auto backupOpt = createBackup(MetadataBackup::Operation::DefaultAll);
+  if (!backupOpt)
+    return;
 
   RzMetadata::DefaultMetaStruct allMeta = defaultMeta;
   m_statusLabel->setText(
       tr("Writing default Metadata to %1 images...").arg(files.size()));
   QPointer<MainWindow> safeThis(this);
 
-  (void)QtConcurrent::run([safeThis, files, allMeta]() {
+  (void)QtConcurrent::run([safeThis, files, allMeta,
+                           backup = *backupOpt]() mutable {
     QVector<UpdatedMetaItem> updated;
     updated.reserve(files.size());
+    int failed = 0;
     for (const QString &path : files) {
+      // folder-watch-and-metadata-backup AC-7: a file whose backup fails is
+      // skipped unchanged and counted as failed.
+      if (!backup.backupMetadata(path)) {
+        failed++;
+        continue;
+      }
       Photo p(path);
       if (p.writeAllMetadata(allMeta)) {
         const auto summary = p.readSummary();
@@ -1028,8 +1613,8 @@ void MainWindow::writeAllDefaultsToSelection() {
       }
     }
     QMetaObject::invokeMethod(
-        safeThis,
-        [safeThis, updated = std::move(updated)]() {
+        QCoreApplication::instance(),
+        [safeThis, updated = std::move(updated), failed]() {
           if (!safeThis)
             return;
           QSqlDatabase &db = DatabaseManager::instance().getDb();
@@ -1050,6 +1635,13 @@ void MainWindow::writeAllDefaultsToSelection() {
           safeThis->m_statusLabel->setText(
               safeThis->tr("Updated Metadata in %1 images.")
                   .arg(updated.size()));
+          if (failed > 0) {
+            QMessageBox::warning(
+                safeThis, safeThis->tr("Backup Results"),
+                safeThis->tr("Updated: %1\nSkipped (backup failed): %2")
+                    .arg(updated.size())
+                    .arg(failed));
+          }
         },
         Qt::QueuedConnection);
   });
@@ -1291,6 +1883,17 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
     m_geoCancel = std::make_shared<std::atomic<bool>>(false);
   const regeocode::CancelFlag cancelFlag = m_geoCancel;
 
+  // folder-watch-and-metadata-backup AC-7: the backup is created on the GUI
+  // thread after the lookup slot is claimed. A failure resets the cancel flag
+  // like every other early exit.
+  const auto backupOpt = createBackup(MetadataBackup::Operation::AddressLookup);
+  if (!backupOpt) {
+    m_geoCancel.reset();
+    m_statusLabel->setText(tr("Lookup cancelled."));
+    return;
+  }
+  MetadataBackup backup = *backupOpt;
+
   // Progress dialog with a Cancel button (AC-4); remove a stale one.
   if (m_geoProgressDlg) {
     m_geoProgressDlg->reset();
@@ -1308,11 +1911,13 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
 
   QPointer<MainWindow> safeThis(this);
   (void)QtConcurrent::run([safeThis, cancelFlag,
-                           batchFiles = std::move(batchFiles),
-                           ini_content]() {
+                           batchFiles = std::move(batchFiles), ini_content,
+                           backup]() mutable {
     bool cancelled = false;
     const int total = batchFiles.size();
     int processed = 0;
+    int backupFailed = 0;
+    QStringList backupFailedFiles;
     try {
       auto adapters = regeocode::create_adapters();
 
@@ -1402,8 +2007,14 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
                   QJsonDocument::fromJson(
                       QByteArray::fromStdString(result["result"].dump()))
                       .object();
-              if (p.writeAllMetadata(GeoMetadata::build(resObj, timezone),
-                                     GeoMetadata::managedKeys())) {
+              // folder-watch-and-metadata-backup AC-7: back up the file right
+              // before its metadata is changed. On failure it stays unchanged
+              // and is counted as failed.
+              if (!backup.backupMetadata(path)) {
+                ++backupFailed;
+                backupFailedFiles.append(path);
+              } else if (p.writeAllMetadata(GeoMetadata::build(resObj, timezone),
+                                            GeoMetadata::managedKeys())) {
                 qDebug() << "Regeocode Data written to:"
                          << QFileInfo(path).fileName();
               }
@@ -1438,15 +2049,20 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
       if (!cancelled) {
         QMetaObject::invokeMethod(
             QCoreApplication::instance(),
-            [safeThis]() {
+            [safeThis, backupFailed]() {
               if (!safeThis)
                 return;
               safeThis->m_statusLabel->setText(
                   safeThis->tr("Lookup finished."));
               if (safeThis->m_geoProgressDlg)
                 safeThis->m_geoProgressDlg->reset();
+              QString message = safeThis->tr("Address lookup completed.");
+              if (backupFailed > 0) {
+                message += "\n" + safeThis->tr("Skipped (backup failed): %1")
+                                       .arg(backupFailed);
+              }
               QMessageBox::information(safeThis, safeThis->tr("Finished"),
-                                       safeThis->tr("Address lookup completed."));
+                                       message);
               safeThis->m_galleryModel->select();
               safeThis->m_geoCancel.reset();
             },
@@ -1474,13 +2090,21 @@ void MainWindow::processNextRegeocodeLookup(const QByteArray &iniContent) {
     if (cancelled) {
       QMetaObject::invokeMethod(
           QCoreApplication::instance(),
-          [safeThis, processed, total]() {
+          [safeThis, processed, total, backupFailedFiles]() {
             if (!safeThis)
               return;
-            safeThis->m_statusLabel->setText(
+            QString message =
                 safeThis->tr("Lookup cancelled (%1 of %2 images processed).")
                     .arg(processed)
-                    .arg(total));
+                    .arg(total);
+            // folder-watch-and-metadata-backup AC-7: a cancelled lookup names
+            // the files whose backup failed.
+            if (!backupFailedFiles.isEmpty()) {
+              message += "\n" +
+                         safeThis->tr("Skipped (backup failed): %1")
+                             .arg(backupFailedFiles.join(", "));
+            }
+            safeThis->m_statusLabel->setText(message);
             if (safeThis->m_geoProgressDlg)
               safeThis->m_geoProgressDlg->reset();
             safeThis->m_galleryModel->select();

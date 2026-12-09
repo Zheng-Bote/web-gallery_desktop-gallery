@@ -19,6 +19,7 @@
 #include <QObject>
 #include <QRunnable>
 #include <QString>
+#include <QStringList>
 #include <atomic>
 
 /**
@@ -35,8 +36,12 @@ public:
   /**
    * @brief Constructor.
    * @param folderPath The path to the folder to scan.
+   * @param recursive Scan subdirectories as well.
+   * @param excluded Absolute folder paths that are skipped together with
+   *        their subfolders.
    */
-  explicit ImageIndexer(const QString &folderPath);
+  explicit ImageIndexer(const QString &folderPath, bool recursive = true,
+                        const QStringList &excluded = {});
 
   /**
    * @brief The main execution loop of the runnable.
@@ -56,11 +61,25 @@ signals:
   void progress(int count);
 
   /**
+   * @brief Signal emitted after a scan with every inserted, updated and
+   * deleted image path.
+   * @param paths The absolute paths whose database rows changed.
+   */
+  void filesChanged(const QStringList &paths);
+
+  /**
    * @brief Signal emitted when the indexing process is finished.
    */
   void finished();
 
 private:
+  /**
+   * @brief Check whether a file lies inside one of the excluded folders.
+   */
+  bool isExcluded(const QString &path) const;
+
   QString m_folderPath;
+  bool m_recursive{true};
+  QStringList m_excluded;
   std::atomic<bool> m_abort{false};
 };

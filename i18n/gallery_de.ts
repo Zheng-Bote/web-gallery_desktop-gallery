@@ -470,6 +470,11 @@
         <translation>Scan abgeschlossen.</translation>
     </message>
     <message>
+        <location filename="../src/MainWindow.cpp" line="641"/>
+        <source>Folder monitoring is limited: some folders are not watched.</source>
+        <translation>Ordnerüberwachung ist eingeschränkt: Einige Ordner werden nicht überwacht.</translation>
+    </message>
+    <message>
         <location filename="../src/MainWindow.cpp" line="498"/>
         <source>Selected %1 images.</source>
         <translation>%1 Bilder ausgewählt.</translation>
@@ -788,6 +793,68 @@ Standard-API (Nominatim) verwenden oder die Konfiguration unter Einstellungen &g
     <message>
         <source>Default API (Nominatim)</source>
         <translation>Standard-API (Nominatim)</translation>
+    </message>
+    <message>
+        <source>Restore Backup...</source>
+        <translation>Sicherung wiederherstellen…</translation>
+    </message>
+    <message>
+        <source>Backup</source>
+        <translation>Sicherung</translation>
+    </message>
+    <message>
+        <source>The backup could not be created:
+%1</source>
+        <translation>Die Sicherung konnte nicht angelegt werden:
+%1</translation>
+    </message>
+    <message>
+        <source>The backup could not be restored:
+%1</source>
+        <translation>Die Sicherung konnte nicht wiederhergestellt werden:
+%1</translation>
+    </message>
+    <message>
+        <source>Restore failed.</source>
+        <translation>Wiederherstellen fehlgeschlagen.</translation>
+    </message>
+    <message>
+        <source>Backup Results</source>
+        <translation>Sicherungsergebnis</translation>
+    </message>
+    <message>
+        <source>Updated: %1
+Skipped (backup failed): %2</source>
+        <translation>Aktualisiert: %1
+Übersprungen (Sicherung fehlgeschlagen): %2</translation>
+    </message>
+    <message>
+        <source>Skipped (backup failed): %1</source>
+        <translation>Übersprungen (Sicherung fehlgeschlagen): %1</translation>
+    </message>
+    <message>
+        <source>Restoring backup...</source>
+        <translation>Sicherung wird wiederhergestellt...</translation>
+    </message>
+    <message>
+        <source>Restore Backup</source>
+        <translation>Sicherung wiederherstellen</translation>
+    </message>
+    <message>
+        <source>Restored %1 files.</source>
+        <translation>%1 Dateien wiederhergestellt.</translation>
+    </message>
+    <message>
+        <source>Restored %1 files.
+Skipped %2 files:
+%3</source>
+        <translation>%1 Dateien wiederhergestellt.
+%2 Dateien übersprungen:
+%3</translation>
+    </message>
+    <message>
+        <source>Restore finished.</source>
+        <translation>Wiederherstellung abgeschlossen.</translation>
     </message>
 </context>
 <context>
@@ -1183,6 +1250,57 @@ Standard-API (Nominatim) verwenden oder die Konfiguration unter Einstellungen &g
         <location filename="../src/picture_widget.cpp" line="801"/>
         <source>Unknown error occurred while saving.</source>
         <translation>Unbekannter Fehler beim Speichern aufgetreten.</translation>
+    </message>
+</context>
+<context>
+    <name>RestoreBackupDialog</name>
+    <message>
+        <source>Restore Backup</source>
+        <translation>Sicherung wiederherstellen</translation>
+    </message>
+    <message>
+        <source>Time</source>
+        <translation>Zeitpunkt</translation>
+    </message>
+    <message>
+        <source>Operation</source>
+        <translation>Operation</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Dateien</translation>
+    </message>
+    <message>
+        <source>Address lookup</source>
+        <translation>Adress-Lookup</translation>
+    </message>
+    <message>
+        <source>Default copyright</source>
+        <translation>Standard-Copyright</translation>
+    </message>
+    <message>
+        <source>Default GPS</source>
+        <translation>Standard-GPS</translation>
+    </message>
+    <message>
+        <source>Default all</source>
+        <translation>Alle Standardwerte</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Umbenennen</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>Wiederherstellen</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Schließen</translation>
+    </message>
+    <message>
+        <source>Restore the selected backup? The metadata of the affected files is replaced.</source>
+        <translation>Ausgewählte Sicherung wiederherstellen? Die Metadaten der betroffenen Dateien werden ersetzt.</translation>
     </message>
 </context>
 </TS>

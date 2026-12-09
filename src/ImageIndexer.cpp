@@ -26,13 +26,31 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QPair>
+#include <QSet>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QThread>
+#include <utility>
 
-ImageIndexer::ImageIndexer(const QString &folderPath)
-    : m_folderPath(folderPath) {}
+ImageIndexer::ImageIndexer(const QString &folderPath, bool recursive,
+                           const QStringList &excluded)
+    : m_folderPath(QDir::cleanPath(folderPath)), m_recursive(recursive),
+      m_excluded(excluded) {}
+
+bool ImageIndexer::isExcluded(const QString &path) const {
+  const QString clean = QDir::cleanPath(path);
+  for (const QString &folder : m_excluded) {
+    const QString cleanFolder = QDir::cleanPath(folder);
+    if (clean == cleanFolder)
+      return true;
+    const QString prefix =
+        cleanFolder.endsWith('/') ? cleanFolder : cleanFolder + '/';
+    if (clean.startsWith(prefix))
+      return true;
+  }
+  return false;
+}
 
 void ImageIndexer::run() {
   qDebug() << "[Indexer] Starting thread for:" << m_folderPath;
@@ -47,6 +65,11 @@ void ImageIndexer::run() {
     if (!db.open()) {
       qCritical() << "[Indexer] CRITICAL: Cannot open DB!"
                   << db.lastError().text();
+      // folder-watch-and-metadata-backup: the scan queue starts the next scan
+      // only after finished(), so this early exit must emit it as well.
+      db = QSqlDatabase();
+      QSqlDatabase::removeDatabase(connectionName);
+      emit finished();
       return;
     }
 
@@ -89,16 +112,25 @@ void ImageIndexer::run() {
     filters << "*.JPG" << "*.JPEG" << "*.PNG" << "*.WEBP" << "*.TIFF"
             << "*.BMP";
 
-    QDirIterator it(m_folderPath, filters, QDir::Files,
-                    QDirIterator::Subdirectories);
+    // folder-watch-and-metadata-backup AC-12: the iterator still enters
+    // excluded folders, but their files are skipped below, so they are neither
+    // indexed nor reported.
+    const QDirIterator::IteratorFlags iteratorFlags =
+        m_recursive ? QDirIterator::Subdirectories
+                    : QDirIterator::NoIteratorFlags;
+    QDirIterator it(m_folderPath, filters, QDir::Files, iteratorFlags);
 
     int count = 0;
     int errorCount = 0;
+    bool aborted = false;
+    QSet<QString> seenPaths;
+    QStringList changedPaths;
 
     while (it.hasNext()) {
       if (m_abort.load(std::memory_order_relaxed) ||
           QThread::currentThread()->isInterruptionRequested()) {
         qDebug() << "[Indexer] Abort requested.";
+        aborted = true;
         break;
       }
 
@@ -110,6 +142,13 @@ void ImageIndexer::run() {
       QString folderPath = QDir::cleanPath(fi.absolutePath());
       const qint64 fileSize = fi.size();
       const qint64 fileMtime = fi.lastModified().toSecsSinceEpoch();
+
+      // folder-watch-and-metadata-backup AC-12: files below an excluded
+      // folder are skipped.
+      if (isExcluded(absPath)) {
+        continue;
+      }
+      seenPaths.insert(absPath);
 
       if (auto cachedIt = cachedFiles.constFind(absPath);
           cachedIt != cachedFiles.cend() && cachedIt->second > 0 &&
@@ -128,17 +167,18 @@ void ImageIndexer::run() {
       QString date = ""; // Leave date empty for speed for now, or:
                          // p.getDateTime()...
 
-      // Bindings (Observe order!)
-      query.addBindValue(absPath);       // 1. path
-      query.addBindValue(fi.fileName()); // 2. filename
-      query.addBindValue(folderPath);    // 3. folder_path
-      query.addBindValue(fileSize);      // 4. file_size
-      query.addBindValue(date);          // 5. exif_datetime
-      query.addBindValue("");            // 6. exif_make
-      query.addBindValue("");            // 7. exif_model
-      query.addBindValue(copyright);     // 8. copyright
-      query.addBindValue(gps);           // 9. gps_decimal
-      query.addBindValue(fileMtime);     // 10. file_mtime
+      // Bindings (Observe order!). bindValue() overwrites the value of the
+      // same index, so the prepared statement can be reused for every file.
+      query.bindValue(0, absPath);       // 1. path
+      query.bindValue(1, fi.fileName()); // 2. filename
+      query.bindValue(2, folderPath);    // 3. folder_path
+      query.bindValue(3, fileSize);      // 4. file_size
+      query.bindValue(4, date);          // 5. exif_datetime
+      query.bindValue(5, "");            // 6. exif_make
+      query.bindValue(6, "");            // 7. exif_model
+      query.bindValue(7, copyright);     // 8. copyright
+      query.bindValue(8, gps);           // 9. gps_decimal
+      query.bindValue(9, fileMtime);     // 10. file_mtime
 
       if (!query.exec()) {
         errorCount++;
@@ -148,6 +188,8 @@ void ImageIndexer::run() {
           // CORRECTION: Use absPath instead of absFilePath
           qCritical() << "[Indexer] At file:" << absPath;
         }
+      } else {
+        changedPaths.append(absPath);
       }
 
       // Batch Update for GUI (not too often)
@@ -156,10 +198,66 @@ void ImageIndexer::run() {
       }
     }
 
-    if (!db.commit()) {
+    // folder-watch-and-metadata-backup AC-3: cancellation can arrive after the
+    // last file was seen. Re-check the flag before the delete block, so an
+    // aborted scan (for example from runDbMaintenance()) never confirms the
+    // rows it just deleted from the database.
+    if (m_abort.load(std::memory_order_relaxed) ||
+        QThread::currentThread()->isInterruptionRequested()) {
+      qDebug() << "[Indexer] Abort requested before the delete block.";
+      aborted = true;
+    }
+
+    // folder-watch-and-metadata-backup AC-3: after a complete scan remove the
+    // rows in the scan area whose file was not seen. The non-recursive area is
+    // the exact folder; the recursive area is the folder plus its
+    // subdirectories. substr() keeps '%' and '_' in paths literal, unlike LIKE.
+    if (!aborted) {
+      const QString dir = m_folderPath;
+      const QString prefix = dir.endsWith('/') ? dir : dir + '/';
+      QStringList missing;
+      for (auto cachedIt = cachedFiles.constBegin();
+           cachedIt != cachedFiles.constEnd(); ++cachedIt) {
+        const QString &path = cachedIt.key();
+        if (seenPaths.contains(path)) {
+          continue;
+        }
+        // folder-watch-and-metadata-backup AC-12: a row at or below an
+        // excluded folder is not part of the scan, even though it lies in the
+        // scan area. "Album entfernen" already deleted the rows it owns, so the
+        // remaining ones belong to a root the user opened below the exclusion.
+        if (isExcluded(path)) {
+          continue;
+        }
+        const QString folder = QDir::cleanPath(QFileInfo(path).absolutePath());
+        const bool inScanArea =
+            folder == dir || (m_recursive && folder.startsWith(prefix));
+        if (inScanArea) {
+          missing.append(path);
+        }
+      }
+      if (!missing.isEmpty()) {
+        QSqlQuery deleteQuery(db);
+        deleteQuery.prepare("DELETE FROM images WHERE path = ?");
+        for (const QString &path : std::as_const(missing)) {
+          deleteQuery.bindValue(0, path);
+          if (deleteQuery.exec()) {
+            changedPaths.append(path);
+          }
+        }
+      }
+    }
+
+    if (aborted) {
+      // folder-watch-and-metadata-backup AC-3: an aborted scan discards its
+      // transaction and reports no changed paths.
+      db.rollback();
+      qDebug() << "[Indexer] Rolled back the aborted scan.";
+    } else if (!db.commit()) {
       qCritical() << "[Indexer] COMMIT FAILED:" << db.lastError().text();
     } else {
       qDebug() << "[Indexer] Commit successful. Number of files:" << count;
+      emit filesChanged(changedPaths);
     }
 
     db.close();
