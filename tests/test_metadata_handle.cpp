@@ -373,6 +373,7 @@ void TestMetadataHandle::gpsRemoval_ac4() {
 
   auto handle = MetadataHandle::open(heic);
   QVERIFY(handle);
+  QVERIFY(!QFile::exists(ImageFormats::sidecarPath(heic)));
   QVERIFY(handle->exifData().findKey(
               Exiv2::ExifKey("Exif.GPSInfo.GPSLatitude")) ==
           handle->exifData().end());
