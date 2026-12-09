@@ -32,13 +32,62 @@
 #include <QSaveFile>
 
 #include <Magick++.h>
+#include <algorithm>
 #include <cmath>
 #include <mutex>
+#include <string>
+#include <vector>
 
 namespace {
 void ensureMagickInitialized() {
   static std::once_flag magickInitFlag;
   std::call_once(magickInitFlag, []() { Magick::InitializeMagick(nullptr); });
+}
+
+/// Full value list of one XMP key, including every element of multi-value keys
+/// (bags, sequences) and the language qualifiers of LangAlt values.
+std::vector<std::string> xmpValueList(const Exiv2::XmpData &data,
+                                      const std::string &key) {
+  std::vector<std::string> values;
+  for (const auto &entry : data) {
+    if (entry.key() != key)
+      continue;
+    if (entry.typeId() == Exiv2::langAlt || entry.count() <= 1) {
+      values.push_back(entry.toString());
+      continue;
+    }
+    for (size_t i = 0; i < entry.count(); ++i)
+      values.push_back(entry.toString(i));
+  }
+  return values;
+}
+
+/// Apply the difference between two full XMP blocks to target, key by key:
+/// a key whose value list differs is replaced by all its values from after,
+/// a key only present in before is removed.
+void applyXmpDiff(Exiv2::XmpData &target, const Exiv2::XmpData &before,
+                  const Exiv2::XmpData &after) {
+  std::vector<std::string> keys;
+  for (const auto &entry : before)
+    if (std::find(keys.begin(), keys.end(), entry.key()) == keys.end())
+      keys.push_back(entry.key());
+  for (const auto &entry : after)
+    if (std::find(keys.begin(), keys.end(), entry.key()) == keys.end())
+      keys.push_back(entry.key());
+
+  for (const auto &key : keys) {
+    if (xmpValueList(before, key) == xmpValueList(after, key))
+      continue;
+    for (auto it = target.begin(); it != target.end();) {
+      if (it->key() == key)
+        it = target.erase(it);
+      else
+        ++it;
+    }
+    for (const auto &entry : after)
+      if (entry.key() == key)
+        target.add(entry);
+  }
 }
 } // namespace
 
@@ -139,102 +188,31 @@ void MetadataHandle::save() {
     throw Exiv2::Error(Exiv2::ErrorCode::kerErrorMessage,
                        "metadata is not writable for this format");
 
-  // image-formats-heic AC-4: start from the sidecar's XMP and add only what
-  // changed since open(), so unchanged embedded values never overwrite the
-  // sidecar.
+  // Step 1: start from the sidecar's XMP.
   Exiv2::XmpData xmpData = m_sidecarXmp;
 
   const Exiv2::ExifData &currentExif = m_image->exifData();
   const Exiv2::IptcData &currentIptc = m_image->iptcData();
   const Exiv2::XmpData &currentXmp = m_image->xmpData();
 
-  // Step 2: changed or new Exif entries; the whole GPS group when one of them
-  // changed, because latitude/longitude need their Ref entries.
-  Exiv2::ExifData changedExif;
-  bool gpsChanged = false;
-  for (const auto &entry : currentExif) {
-    const auto old = m_exifSnapshot.findKey(Exiv2::ExifKey(entry.key()));
-    const bool changed =
-        old == m_exifSnapshot.end() || old->toString() != entry.toString();
-    if (!changed)
-      continue;
-    if (entry.key().rfind("Exif.GPSInfo.", 0) == 0)
-      gpsChanged = true;
-    changedExif.add(entry);
-  }
-  if (gpsChanged) {
-    changedExif.clear();
-    for (const auto &entry : currentExif)
-      if (entry.key().rfind("Exif.GPSInfo.", 0) == 0)
-        changedExif.add(entry);
-  }
-  Exiv2::copyExifToXmp(changedExif, xmpData);
-
-  Exiv2::IptcData changedIptc;
-  for (const auto &entry : currentIptc) {
-    const auto old = m_iptcSnapshot.findKey(Exiv2::IptcKey(entry.key()));
-    if (old == m_iptcSnapshot.end() || old->toString() != entry.toString())
-      changedIptc.add(entry);
-  }
-  Exiv2::copyIptcToXmp(changedIptc, xmpData);
-
-  // Step 4: removed Exif and IPTC entries remove their XMP representation,
-  // unless another current entry still produces the same XMP key.
+  // Step 2: map the full snapshot and the full current Exif and IPTC blocks
+  // into XMP and diff there, key by key with the full value list. This
+  // produces GPS values with their Ref entries and keeps multi-value keys
+  // intact, so no per-entry or GPS-group special case is needed.
+  Exiv2::XmpData snapshotExifXmp;
   Exiv2::XmpData currentExifXmp;
+  Exiv2::copyExifToXmp(m_exifSnapshot, snapshotExifXmp);
   Exiv2::copyExifToXmp(currentExif, currentExifXmp);
-  for (const auto &old : m_exifSnapshot) {
-    if (currentExif.findKey(Exiv2::ExifKey(old.key())) != currentExif.end())
-      continue;
-    Exiv2::ExifData removed;
-    removed.add(old);
-    Exiv2::XmpData mapped;
-    Exiv2::copyExifToXmp(removed, mapped);
-    for (const auto &entry : mapped) {
-      if (currentExifXmp.findKey(Exiv2::XmpKey(entry.key())) !=
-          currentExifXmp.end())
-        continue;
-      if (auto it = xmpData.findKey(Exiv2::XmpKey(entry.key()));
-          it != xmpData.end())
-        xmpData.erase(it);
-    }
-  }
+  applyXmpDiff(xmpData, snapshotExifXmp, currentExifXmp);
 
+  Exiv2::XmpData snapshotIptcXmp;
   Exiv2::XmpData currentIptcXmp;
+  Exiv2::copyIptcToXmp(m_iptcSnapshot, snapshotIptcXmp);
   Exiv2::copyIptcToXmp(currentIptc, currentIptcXmp);
-  for (const auto &old : m_iptcSnapshot) {
-    if (currentIptc.findKey(Exiv2::IptcKey(old.key())) != currentIptc.end())
-      continue;
-    Exiv2::IptcData removed;
-    removed.add(old);
-    Exiv2::XmpData mapped;
-    Exiv2::copyIptcToXmp(removed, mapped);
-    for (const auto &entry : mapped) {
-      if (currentIptcXmp.findKey(Exiv2::XmpKey(entry.key())) !=
-          currentIptcXmp.end())
-        continue;
-      if (auto it = xmpData.findKey(Exiv2::XmpKey(entry.key()));
-          it != xmpData.end())
-        xmpData.erase(it);
-    }
-  }
+  applyXmpDiff(xmpData, snapshotIptcXmp, currentIptcXmp);
 
-  // Step 3: XMP changes applied last; explicit XMP edits take priority.
-  for (const auto &old : m_xmpSnapshot) {
-    if (currentXmp.findKey(Exiv2::XmpKey(old.key())) != currentXmp.end())
-      continue;
-    if (auto it = xmpData.findKey(Exiv2::XmpKey(old.key()));
-        it != xmpData.end())
-      xmpData.erase(it);
-  }
-  for (const auto &entry : currentXmp) {
-    const auto old = m_xmpSnapshot.findKey(Exiv2::XmpKey(entry.key()));
-    if (old != m_xmpSnapshot.end() && old->toString() == entry.toString())
-      continue;
-    if (auto it = xmpData.findKey(Exiv2::XmpKey(entry.key()));
-        it != xmpData.end())
-      xmpData.erase(it);
-    xmpData.add(entry);
-  }
+  // Step 3: the XMP diff is applied last, so explicit XMP edits take priority.
+  applyXmpDiff(xmpData, m_xmpSnapshot, currentXmp);
 
   // Step 5: encode the XMP packet and write it with QSaveFile, which renames a
   // temporary file into place instead of deleting the old sidecar first.
@@ -244,19 +222,36 @@ void MetadataHandle::save() {
                        "cannot encode the XMP packet");
 
   const QString target = ImageFormats::sidecarPath(m_path);
-  QSaveFile file(target);
-  if (!file.open(QIODevice::WriteOnly))
-    throw Exiv2::Error(Exiv2::ErrorCode::kerErrorMessage,
-                       "cannot write the sidecar " + target.toStdString());
-  if (file.write(packet.data(), static_cast<qint64>(packet.size())) !=
-      static_cast<qint64>(packet.size())) {
-    file.cancelWriting();
-    throw Exiv2::Error(Exiv2::ErrorCode::kerErrorMessage,
-                       "cannot write the sidecar " + target.toStdString());
+  if (packet.empty()) {
+    // Exiv2::XmpParser::encode produces no packet for an empty XMP block, and a
+    // zero-byte sidecar cannot be reopened. Without any remaining entries the
+    // embedded values are in charge again, so no sidecar is the correct state.
+    if (QFile::exists(target) && !QFile::remove(target))
+      throw Exiv2::Error(Exiv2::ErrorCode::kerErrorMessage,
+                         "cannot remove the sidecar " + target.toStdString());
+  } else {
+    QSaveFile file(target);
+    if (!file.open(QIODevice::WriteOnly))
+      throw Exiv2::Error(Exiv2::ErrorCode::kerErrorMessage,
+                         "cannot write the sidecar " + target.toStdString());
+    if (file.write(packet.data(), static_cast<qint64>(packet.size())) !=
+        static_cast<qint64>(packet.size())) {
+      file.cancelWriting();
+      throw Exiv2::Error(Exiv2::ErrorCode::kerErrorMessage,
+                         "cannot write the sidecar " + target.toStdString());
+    }
+    if (!file.commit())
+      throw Exiv2::Error(Exiv2::ErrorCode::kerErrorMessage,
+                         "cannot replace the sidecar " + target.toStdString());
   }
-  if (!file.commit())
-    throw Exiv2::Error(Exiv2::ErrorCode::kerErrorMessage,
-                       "cannot replace the sidecar " + target.toStdString());
+
+  // Step 6: only after a successful commit, take the written XMP and the
+  // current blocks as the new snapshots, so the next save() carries only new
+  // changes.
+  m_sidecarXmp = xmpData;
+  m_exifSnapshot = currentExif;
+  m_iptcSnapshot = currentIptc;
+  m_xmpSnapshot = currentXmp;
 }
 
 // --- CHECKS ---

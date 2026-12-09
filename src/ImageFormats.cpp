@@ -76,12 +76,20 @@ bool canDecode(const QString &path) {
     suffix = QStringLiteral("jpeg");
   else if (suffix == QLatin1String("tif"))
     suffix = QStringLiteral("tiff");
-  else if (suffix == QLatin1String("heif"))
-    suffix = QStringLiteral("heic");
   if (suffix.isEmpty())
     return false;
 
   const QList<QByteArray> formats = QImageReader::supportedImageFormats();
+  // The HEIF plugin may advertise only one of the two aliases, so either one
+  // is enough for both extensions.
+  if (suffix == QLatin1String("heic") || suffix == QLatin1String("heif")) {
+    for (const QByteArray &format : formats) {
+      const QByteArray name = format.toLower();
+      if (name == "heic" || name == "heif")
+        return true;
+    }
+    return false;
+  }
   for (const QByteArray &format : formats) {
     if (format.toLower() == suffix)
       return true;
