@@ -89,13 +89,13 @@
 
 ## 🟢 Priorität 4: Komfort
 
-- [ ] **4.1 Ordner automatisch aktualisieren**
+- [x] **4.1 Ordner automatisch aktualisieren**
   - **Maßnahme:** `QFileSystemWatcher` für geöffnete Ordner; neue oder geänderte Bilder inkrementell nachindizieren.
 
-- [ ] **4.2 Sicherung vor Massenänderungen**
+- [x] **4.2 Sicherung vor Massenänderungen**
   - **Maßnahme:** Vor Adress-Lookup, Default-Metadaten und Umbenennen die bisherigen Metadaten als XMP-Sidecar sichern; Wiederherstellen ermöglichen.
 
-- [ ] **4.3 Entfernte Unterordner bleiben entfernt**
+- [x] **4.3 Entfernte Unterordner bleiben entfernt**
   - **Problem:** Wird ein Unterordner eines rekursiv geöffneten Wurzelordners per „Album entfernen“ entfernt, erscheint er nach einem Neustart wieder im Baum (Paket 2). Mit 4.1 (Scan beim Start, Überwachung) wäre er sogar samt Bildern wieder da.
   - **Maßnahme:** Entfernte Unterordner als Ausschlüsse in `QSettings` speichern; Baumaufbau, Überwachung und Scans überspringen sie. Öffnet der Nutzer einen Ordner erneut, entfallen die Ausschlüsse in diesem Ordner.
   - **Einordnung:** Gehört zu Paket 6, weil erst 4.1 das Problem spürbar macht.

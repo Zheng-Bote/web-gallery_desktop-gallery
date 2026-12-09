@@ -15,9 +15,9 @@ Reihenfolge der Umsetzung. Jede Task nennt das Akzeptanzkriterium, auf das sie e
 - [x] AC-4 AC-5 Scan-Warteschlange in `MainWindow` (`enqueueScan`, `startNextScan`); Öffnen, Wartung und Start darauf umstellen
 - [x] AC-1 AC-2 AC-6 `QFileSystemWatcher` mit Debounce, Baumabgleich für rekursive Wurzeln, `QPixmapCache` aktualisieren, Überwachung beim Entfernen beenden
 - [x] AC-12 Ausschlüsse (`Navigation/excluded`), `isExcluded`, Indexer-Parameter `excluded`; Test `skipsExcluded_ac12`
-- [ ] AC-7 AC-8 AC-10 `MetadataBackup` (`begin`, `backupMetadata`, `recordRename`, Aufräumen)
-- [ ] AC-7 Sicherung in Default-Metadaten, Adress-Lookup und Umbenennen einbinden
-- [ ] AC-8 AC-9 AC-11 `MetadataBackup::list`/`restore`, `RestoreBackupDialog`, Menüeintrag
-- [ ] AC-7 AC-8 AC-9 AC-10 `tests/test_metadata_backup.cpp`
-- [ ] AC-1 AC-2 AC-4 AC-5 AC-6 AC-9 AC-11 Manuelles Prüfprotokoll `tests/manual/folder-watch-and-metadata-backup.md`
-- [ ] AC-1 AC-9 Übersetzungen, CHANGELOG, README (Überwachung, Sicherungsort, Wiederherstellen); Punkte 4.1, 4.2 und 4.3 in `data/Prioritaetenliste.md` abhaken
+- [x] AC-7 AC-8 AC-10 `MetadataBackup` (`begin`, `backupMetadata`, `recordRename`, Aufräumen)
+- [x] AC-7 Sicherung in Default-Metadaten, Adress-Lookup und Umbenennen einbinden
+- [x] AC-8 AC-9 AC-11 `MetadataBackup::list`/`restore`, `RestoreBackupDialog`, Menüeintrag
+- [x] AC-7 AC-8 AC-9 AC-10 `tests/test_metadata_backup.cpp`
+- [x] AC-1 AC-2 AC-4 AC-5 AC-6 AC-9 AC-11 Manuelles Prüfprotokoll `tests/manual/folder-watch-and-metadata-backup.md`
+- [x] AC-1 AC-9 Übersetzungen, CHANGELOG, README (Überwachung, Sicherungsort, Wiederherstellen); Punkte 4.1, 4.2 und 4.3 in `data/Prioritaetenliste.md` abhaken
