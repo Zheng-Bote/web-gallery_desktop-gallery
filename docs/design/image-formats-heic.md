@@ -130,6 +130,27 @@ Test-HEIC: eine kleine Datei unter `tests/data/` (z. B. mit `heif-enc` aus einem
 - Pfade für Sidecars werden nur durch Anhängen von `.xmp` gebildet; kein Pfad aus Dateiinhalten.
 - Keine neue Bibliothek im App-Prozess außer dem optionalen Qt-Plugin (ADR 0004).
 
+## Präzisierungen nach dem Review
+
+**Lesen (`open`, AC-5).** `copyXmpToExif`/`copyXmpToIptc` werden nur auf das XMP des Sidecars angewendet, nicht auf das mit dem eingebetteten XMP zusammengeführte; eingebettetes XMP verdrängt also kein eingebettetes Exif. Danach hält `MetadataHandle` einen Schnappschuss der drei Blöcke (Exif, IPTC, XMP) und das XMP des Sidecars (leer, wenn keines existiert).
+
+**Schreiben ins Sidecar (`save`, AC-4).** Ins Sidecar geht nur, was sich seit `open()` geändert hat, damit unveränderte eingebettete Werte keine Änderung überschreiben:
+1. Ausgangspunkt ist das XMP des Sidecars aus `open()`.
+2. Geänderte oder neue Exif-Einträge (Vergleich mit dem Schnappschuss nach Schlüssel und Wert) werden mit `copyExifToXmp` über eine `ExifData`, die nur diese Einträge enthält, übertragen; ist ein `Exif.GPSInfo.*`-Eintrag darunter, gehört die ganze GPS-Gruppe dazu (Breite/Länge brauchen ihre Ref-Einträge). Ebenso IPTC mit `copyIptcToXmp`.
+3. Geänderte, neue und entfernte XMP-Einträge werden zuletzt angewendet; ausdrückliche XMP-Änderungen haben Vorrang.
+4. Entfernte Exif-/IPTC-/XMP-Einträge entfernen den entsprechenden XMP-Schlüssel aus dem Sidecar. Ein eingebetteter Wert bleibt bestehen (siehe „Löschen von Werten bei HEIC/HEIF“).
+5. Geschrieben wird atomar mit `QSaveFile` (XMP-Paket über `Exiv2::XmpParser::encode`), ohne das alte Sidecar vorher zu löschen; ebenso das Zurückkopieren in `MetadataBackup::restore`.
+
+**Anzeigetext von XMP-Werten.** `LangAlt`-Werte (z. B. `Xmp.dc.rights`) liefern für Galerie, Einzelansicht und `readSummary()` den Eintrag `x-default` (sonst den ersten), ohne das Präfix `lang="x-default"`.
+
+**`canDecode`.** Entscheidet ohne Datei-I/O nach der Endung (Aliasse `jpg`→`jpeg`, `tif`→`tiff`, `heif`→`heic` falls nötig) gegen `QImageReader::supportedImageFormats()`. Eine defekte oder fehlende Datei ist kein „HEIF plugin missing“; der Platzhalter erscheint nur, wenn das Format nicht unterstützt wird.
+
+**Umbenennen und Sicherung.** Schlägt nach dem Umbenennen `recordRename` fehl, werden Bild und Sidecar zurückbenannt. `backupMetadata` schlägt für eine fehlende HEIC/HEIF-Datei fehl wie für jede andere. Der `exv`-Zweig von `restore` schreibt nur Dateien mit `MetadataWrite::InFile`. Nach dem Schreiben von Metadaten speichert `MainWindow` als `file_mtime` dasselbe Maximum aus Bild und Sidecar wie der Indexer (eine gemeinsame Hilfsfunktion).
+
+**Drehen.** Für HEIC/HEIF ist das Drehen im `PictureWidget` gesperrt (Hinweis statt `QImage::save()`): Es würde die Datei neu kodieren und widerspräche ADR 0004 (die Datei bleibt unverändert).
+
+**Worker.** Auch die Export-Worker in `MainWindow` und die Worker im `PictureWidget`, die dieser Branch ändert, benutzen `QCoreApplication::instance()` als `invokeMethod`-Kontext und prüfen ihren `QPointer` nur im GUI-Thread.
+
 ## Anschluss an den gemergten Code
 
 - **Überwachung (Paket 6):** Das Sidecar wird über eine temporäre Datei und `rename` geschrieben; das ändert den Ordner, also meldet der Watcher die Änderung, und der Scan erkennt sie über `file_mtime` = max(Bild, Sidecar) (AC-6). `.xmp`-Dateien sind keine Bilder und tauchen in `filesChanged` nur über ihr Bild auf: Der Indexer meldet den Bildpfad.
