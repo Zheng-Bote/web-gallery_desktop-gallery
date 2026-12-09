@@ -40,7 +40,7 @@ Tasks:
   [x] #2 Load continent and language per country in @GeoMetadata and add `GeoMetadata::localLanguage`.
   [x] #3 Add `ReverseGeocoder::set_language_resolver` and set it in @MainWindow.
   [x] #4 Verify compilation via `cmake --build build` and continents, languages and the resolver fallback with sample data.
-  [ ] #5 Align the Crow reverse-geocoder (separate project) so both tools write the same continent and use the same local language.
+  [x] #5 Align the Crow reverse-geocoder (separate project) so both tools write the same continent and use the same local language (reverse-geocoder PR #2, merged 2026-12-09).
 
 Done when:
   `cmake --build build` succeeds and the scenarios hold.
