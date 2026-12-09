@@ -147,10 +147,28 @@ MetadataBackup::begin(Operation op, const QString &root, int keep) {
   const QDateTime now = QDateTime::currentDateTime();
   const QString base =
       now.toString(QStringLiteral("yyyyMMdd-HHmmss")) + '-' + operationKey(op);
-  QString name = base;
-  int suffix = 2;
-  while (QDir(rootDir.filePath(name)).exists())
-    name = base + '-' + QString::number(suffix++);
+
+  // Continue the suffix instead of reusing a freed base name: pruning may have
+  // deleted the base directory of the same second, and a reused base would
+  // sort older than the remaining -2..-N entries and be pruned again.
+  int highestSuffix = 0;
+  const QStringList existing = rootDir.entryList(
+      QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+  for (const QString &entry : existing) {
+    if (entry == base) {
+      highestSuffix = std::max(highestSuffix, 1);
+      continue;
+    }
+    if (!entry.startsWith(base + '-'))
+      continue;
+    bool ok = false;
+    const int suffix = entry.mid(base.size() + 1).toInt(&ok);
+    if (ok)
+      highestSuffix = std::max(highestSuffix, suffix);
+  }
+  const QString name =
+      highestSuffix == 0 ? base
+                         : base + '-' + QString::number(highestSuffix + 1);
 
   const QString dir = rootDir.filePath(name);
   if (!QDir().mkpath(dir))
@@ -160,9 +178,11 @@ MetadataBackup::begin(Operation op, const QString &root, int keep) {
   header.insert(QStringLiteral("operation"), operationKey(op));
   header.insert(QStringLiteral("time"), now.toString(Qt::ISODate));
   QString error;
-  if (!appendJsonLine(manifestPath(dir), header, &error))
+  if (!appendJsonLine(manifestPath(dir), header, &error)) {
+    QDir(dir).removeRecursively();
     return std::unexpected(
         QStringLiteral("cannot write manifest in %1: %2").arg(dir, error));
+  }
 
   pruneOldBackups(root, keep);
 

@@ -214,12 +214,15 @@ void TestMetadataBackup::keepsNewest20_ac10() {
   const QString root = QDir(temp.path()).filePath("backups");
 
   QString firstDir;
-  for (int i = 0; i < 21; ++i) {
+  for (int i = 0; i < 25; ++i) {
     auto result = MetadataBackup::begin(MetadataBackup::Operation::Rename,
                                         root);
     QVERIFY(result.has_value());
     if (i == 0)
       firstDir = MetadataBackup::list(root).constFirst().dir;
+    // The operation that was just created must never be the pruned one, even
+    // when many operations share the same second.
+    QVERIFY(QDir(MetadataBackup::list(root).constFirst().dir).exists());
   }
 
   QCOMPARE(MetadataBackup::list(root).size(), 20);
