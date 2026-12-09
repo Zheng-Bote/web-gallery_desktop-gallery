@@ -856,6 +856,12 @@ Skipped %2 files:
         <source>Restore finished.</source>
         <translation>Wiederherstellung abgeschlossen.</translation>
     </message>
+    <message>
+        <location filename="../src/MainWindow.cpp" line="2220"/>
+        <location filename="../src/MainWindow.cpp" line="2274"/>
+        <source>HEIF plugin missing</source>
+        <translation>HEIF-Plugin fehlt</translation>
+    </message>
 </context>
 <context>
     <name>GeocodingConfigDialog</name>
@@ -1251,6 +1257,23 @@ Skipped %2 files:
         <source>Unknown error occurred while saving.</source>
         <translation>Unbekannter Fehler beim Speichern aufgetreten.</translation>
     </message>
+    <message>
+        <location filename="../src/picture_widget.cpp" line="97"/>
+        <location filename="../src/picture_widget.cpp" line="736"/>
+        <location filename="../src/picture_widget.cpp" line="771"/>
+        <location filename="../src/picture_widget.cpp" line="797"/>
+        <location filename="../src/picture_widget.cpp" line="832"/>
+        <source>HEIF plugin missing</source>
+        <translation>HEIF-Plugin fehlt</translation>
+    </message>
+    <message>
+        <location filename="../src/picture_widget.cpp" line="736"/>
+        <location filename="../src/picture_widget.cpp" line="771"/>
+        <location filename="../src/picture_widget.cpp" line="797"/>
+        <location filename="../src/picture_widget.cpp" line="832"/>
+        <source>Export</source>
+        <translation>Exportieren</translation>
+    </message>
 </context>
 <context>
     <name>RestoreBackupDialog</name>
@@ -1301,6 +1324,14 @@ Skipped %2 files:
     <message>
         <source>Restore the selected backup? The metadata of the affected files is replaced.</source>
         <translation>Ausgewählte Sicherung wiederherstellen? Die Metadaten der betroffenen Dateien werden ersetzt.</translation>
+    </message>
+</context>
+<context>
+    <name>ThumbnailDelegate</name>
+    <message>
+        <location filename="../src/ThumbnailDelegate.cpp" line="143"/>
+        <source>HEIF plugin missing</source>
+        <translation>HEIF-Plugin fehlt</translation>
     </message>
 </context>
 </TS>

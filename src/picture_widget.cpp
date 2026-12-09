@@ -77,6 +77,11 @@ void PictureWidget::setImage(QString pathToFile) {
 
   picture = QPixmap(pathToImage);
 
+  // image-formats-heic AC-3: no decoder for this file (for example HEIC
+  // without the HEIF plugin). The metadata tables still load below.
+  const bool decodeMissing =
+      picture.isNull() && !ImageFormats::canDecode(pathToImage);
+
   QString pictureData = fileInfo.fileName() + " \n(" +
                         QString::number(picture.width()) + "x" +
                         QString::number(picture.height()) + " " +
@@ -84,9 +89,17 @@ void PictureWidget::setImage(QString pathToFile) {
   ui->filename_label->setText(pictureData);
   ui->filename_label->setToolTip(pathToFile);
 
-  ui->picture_label->setPixmap(picture.scaled(ui->picture_label->size(),
-                                              Qt::KeepAspectRatio,
-                                              Qt::SmoothTransformation));
+  if (decodeMissing) {
+    ui->picture_label->setText(
+        QStringLiteral("<div style='text-align:center;'>"
+                       "<img src=':/resources/img/icons8-image-file-50.png'/>"
+                       "<br/>%1</div>")
+            .arg(tr("HEIF plugin missing")));
+  } else {
+    ui->picture_label->setPixmap(picture.scaled(ui->picture_label->size(),
+                                                Qt::KeepAspectRatio,
+                                                Qt::SmoothTransformation));
+  }
 
   loadMetadataAsync();
 
@@ -717,6 +730,12 @@ void PictureWidget::rotateSrcImg(int val) {
 }
 
 void PictureWidget::exportSrcImgToWebpThread() {
+  // image-formats-heic export lock: without a decoder, report the missing
+  // plugin and skip the file instead of failing on decode.
+  if (!ImageFormats::canDecode(pathToImage)) {
+    QMessageBox::information(this, tr("Export"), tr("HEIF plugin missing"));
+    return;
+  }
   Photo phot(pathToImage);
 
   if (webp_oversizeAct->isChecked())
@@ -748,6 +767,10 @@ void PictureWidget::exportSrcImgToWebpThread() {
 }
 
 void PictureWidget::exportSrcImgToWebP(int size) {
+  if (!ImageFormats::canDecode(pathToImage)) {
+    QMessageBox::information(this, tr("Export"), tr("HEIF plugin missing"));
+    return;
+  }
   Photo photo(pathToImage);
 
   if (webp_oversizeAct->isChecked())
@@ -770,6 +793,10 @@ void PictureWidget::exportSrcImgToWebP(int size) {
 }
 
 void PictureWidget::exportSrcImgToAvifThread() {
+  if (!ImageFormats::canDecode(pathToImage)) {
+    QMessageBox::information(this, tr("Export"), tr("HEIF plugin missing"));
+    return;
+  }
   Photo phot(pathToImage);
 
   if (avif_oversizeAct->isChecked())
@@ -801,6 +828,10 @@ void PictureWidget::exportSrcImgToAvifThread() {
 }
 
 void PictureWidget::exportSrcImgToAvif(int size) {
+  if (!ImageFormats::canDecode(pathToImage)) {
+    QMessageBox::information(this, tr("Export"), tr("HEIF plugin missing"));
+    return;
+  }
   Photo photo(pathToImage);
 
   if (avif_oversizeAct->isChecked())
