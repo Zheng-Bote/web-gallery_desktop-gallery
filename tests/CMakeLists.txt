@@ -52,5 +52,6 @@ target_link_libraries(
   test_gallery_model
   PRIVATE Qt6::Test
           Qt6::Core
-          Qt6::Sql)
+          Qt6::Sql
+          Qt6::Widgets)
 add_test(NAME test_gallery_model COMMAND test_gallery_model)

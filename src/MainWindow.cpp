@@ -60,6 +60,13 @@
 #include <QJsonObject>
 #include <QUrl>
 
+// --- Helper for the single path normal form ---
+// navigation-persistence-and-safe-filter AC-1 to AC-4: saved paths, tree
+// entries and comparisons all use the same normal form.
+static QString normalizedPath(const QString &path) {
+  return QDir::cleanPath(QDir(path).absolutePath());
+}
+
 // --- Helper for syncing the default structure ---
 static void synchronizeMetaStruct(RzMetadata::DefaultMetaStruct &meta) {
   // EXIF -> XMP & IPTC
@@ -533,7 +540,8 @@ QList<MainWindow::RootFolder> MainWindow::loadRootFolders() const {
   for (int i = 0; i < size; ++i) {
     m_settings->setArrayIndex(i);
     RootFolder root;
-    root.path = m_settings->value("path").toString();
+    const QString path = m_settings->value("path").toString();
+    root.path = path.isEmpty() ? QString() : normalizedPath(path);
     root.recursive = m_settings->value("recursive", false).toBool();
     if (!root.path.isEmpty())
       roots.append(root);
@@ -543,6 +551,9 @@ QList<MainWindow::RootFolder> MainWindow::loadRootFolders() const {
 }
 
 void MainWindow::saveRootFolders(const QList<RootFolder> &roots) {
+  // navigation-persistence-and-safe-filter AC-1, AC-4: remove the old array
+  // first, otherwise stale entries survive above the new length.
+  m_settings->remove("Navigation/roots");
   m_settings->beginWriteArray("Navigation/roots", roots.size());
   for (int i = 0; i < roots.size(); ++i) {
     m_settings->setArrayIndex(i);
@@ -553,7 +564,7 @@ void MainWindow::saveRootFolders(const QList<RootFolder> &roots) {
 }
 
 void MainWindow::rememberRootFolder(const QString &path, bool recursive) {
-  const QString cleanPath = QDir::cleanPath(path);
+  const QString cleanPath = normalizedPath(path);
   QList<RootFolder> roots = loadRootFolders();
   for (RootFolder &root : roots) {
     if (root.path == cleanPath) {
@@ -571,10 +582,13 @@ void MainWindow::rememberRootFolder(const QString &path, bool recursive) {
 void MainWindow::forgetRootFolders(const QStringList &paths) {
   if (paths.isEmpty())
     return;
+  QStringList normalized;
+  for (const QString &path : paths)
+    normalized.append(normalizedPath(path));
   QList<RootFolder> roots = loadRootFolders();
   QList<RootFolder> kept;
   for (const RootFolder &root : roots) {
-    if (!paths.contains(root.path))
+    if (!normalized.contains(normalizedPath(root.path)))
       kept.append(root);
   }
   saveRootFolders(kept);
@@ -596,15 +610,15 @@ void MainWindow::addFolderToTree(const QString &path, bool recursive,
   QDir dir(path);
   if (!dir.exists())
     return;
-  const QString cleanPath = QDir::cleanPath(dir.absolutePath());
+  const QString cleanPath = normalizedPath(path);
 
   // navigation-persistence-and-safe-filter AC-2: an existing root entry is
   // replaced at its position instead of being appended twice.
   int insertRow = m_folderModel->rowCount();
   for (int row = 0; row < m_folderModel->rowCount(); ++row) {
     QStandardItem *entry = m_folderModel->item(row);
-    if (entry &&
-        QDir::cleanPath(entry->data(Qt::UserRole).toString()) == cleanPath) {
+    if (entry && normalizedPath(entry->data(Qt::UserRole).toString()) ==
+                     cleanPath) {
       insertRow = row;
       m_folderModel->removeRow(row);
       break;
@@ -614,7 +628,7 @@ void MainWindow::addFolderToTree(const QString &path, bool recursive,
   QFileIconProvider iconProvider;
   QStandardItem *rootItem = new QStandardItem(
       iconProvider.icon(QFileIconProvider::Folder), dir.dirName());
-  rootItem->setData(dir.absolutePath(), Qt::UserRole);
+  rootItem->setData(cleanPath, Qt::UserRole);
   m_folderModel->insertRow(insertRow, rootItem);
   if (recursive)
     addSubfoldersRecursively(path, rootItem);
@@ -684,7 +698,7 @@ void MainWindow::removeSelectedAlbums() {
       continue;
     albums.append(index);
     const QString path =
-        QDir::cleanPath(index.data(Qt::UserRole).toString());
+        normalizedPath(index.data(Qt::UserRole).toString());
     paths.append(path);
     // navigation-persistence-and-safe-filter AC-4: only removed root entries
     // are forgotten from the saved navigation list.

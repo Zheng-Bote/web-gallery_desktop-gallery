@@ -16,9 +16,10 @@
  */
 #include <QtTest>
 
-#include <QCoreApplication>
+#include <QApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QListView>
 #include <QPair>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -110,6 +111,22 @@ void TestGalleryModel::clearFolder_ac5_noRows() {
 
   model.clearFolder();
   QCOMPARE(model.rowCount(), 0);
+
+  // navigation-persistence-and-safe-filter AC-5: the empty query keeps the
+  // columns of the images table, so the list view selects the filename column
+  // instead of silently falling back to the id column.
+  QSqlQuery columns(DatabaseManager::instance().getDb());
+  QVERIFY2(columns.exec("PRAGMA table_info(images);"),
+           qPrintable(columns.lastError().text()));
+  int columnCount = 0;
+  while (columns.next())
+    ++columnCount;
+  QCOMPARE(model.columnCount(), columnCount);
+
+  QListView view;
+  view.setModel(&model);
+  view.setModelColumn(2);
+  QCOMPARE(view.modelColumn(), 2);
 }
 
 void TestGalleryModel::updateSummary_ac6() {
@@ -143,7 +160,8 @@ void TestGalleryModel::updateSummary_ac6() {
 // path, and the sources contain no QSqlTableModel::setFilter call.
 int main(int argc, char *argv[]) {
   QStandardPaths::setTestModeEnabled(true);
-  QCoreApplication app(argc, argv);
+  qputenv("QT_QPA_PLATFORM", "offscreen");
+  QApplication app(argc, argv);
   QCoreApplication::setApplicationName("desktop-gallery-test-gallery-model");
   TestGalleryModel test;
   return QTest::qExec(&test, argc, argv);
