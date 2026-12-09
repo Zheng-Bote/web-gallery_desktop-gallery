@@ -231,6 +231,14 @@ target_link_libraries(
           OpenSSL::Crypto
           Magick++::Magick++)
 
+# --- Tests ---
+# The Qt Test target (tests/) is built only when BUILD_TESTING is ON, e.g.
+# cmake -S . -B build -DBUILD_TESTING=ON; run it with ctest --test-dir build.
+if(BUILD_TESTING)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
+
 # --- INSTALLATION RULES ---
 
 # Das Executable nach /usr/bin (im AppDir Kontext auf Linux) oder in den

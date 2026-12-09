@@ -20,12 +20,12 @@
 
 ## 🔴 Priorität 1: Robustheit im Alltag (kleine, konkrete Fixes)
 
-- [ ] **1.1 Speicherort von `quota_status.json`**
+- [x] **1.1 Speicherort von `quota_status.json`**
   - **Problem:** `quota-file` ist ein relativer Pfad und landet im aktuellen Arbeitsverzeichnis – je nach Start im Repo, in `/` oder in einem schreibgeschützten DMG-/AppImage-Verzeichnis.
   - **Betroffene Dateien:** `src/regeocode/re_geocode_core.cpp`, ggf. `src/MainWindow.cpp`
   - **Maßnahme:** Relative `quota-file`-Pfade gegen `QStandardPaths::AppDataLocation` auflösen; absolute Pfade unverändert lassen.
 
-- [ ] **1.2 Adress-Lookup abbrechbar machen**
+- [x] **1.2 Adress-Lookup abbrechbar machen**
   - **Problem:** Ein Batch-Lookup läuft mit `slowdown` leicht viele Minuten und kann nur durch Beenden der App gestoppt werden.
   - **Betroffene Dateien:** `include/MainWindow.hpp`, `src/MainWindow.cpp`
   - **Maßnahme:** Fortschrittsdialog mit „Abbrechen“ und atomarem Abbruch-Flag (analog `ImageIndexer::cancel()`); laufenden Lookup beim Beenden der App abbrechen. Dabei auch die offene Abbruch-Logik beim Upload umsetzen (`// Todo: Cancel logic`).

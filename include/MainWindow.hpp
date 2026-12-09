@@ -37,7 +37,9 @@
 #include <QStandardItemModel>
 #include <QTranslator>
 #include <QTreeView>
+#include <atomic>
 #include <functional>
+#include <memory>
 
 #include "rz_metadata.hpp"
 
@@ -179,6 +181,12 @@ private:
   // Progress indicator for the batch process
   int m_geoTotalCount{0};
   QProgressBar *m_geoProgressBar; // NEW
+
+  // Cancellation of the running address lookup: a set m_geoCancel means a
+  // lookup is running; the worker owns a copy of the flag and only accesses
+  // this window via a QPointer.
+  std::shared_ptr<std::atomic<bool>> m_geoCancel;
+  QPointer<QProgressDialog> m_geoProgressDlg;
 
   // --- GUI MEMBERS (NEW: Must be members for retranslateUi) ---
 

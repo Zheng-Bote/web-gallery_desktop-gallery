@@ -40,6 +40,7 @@ void UploadManager::setServerUrl(const QString &url) {
 }
 
 void UploadManager::login(const QString &user, const QString &pass) {
+  m_cancelled = false;
   m_state = LOGGING_IN;
 
   QUrl url(m_serverUrl + "/login");
@@ -50,12 +51,13 @@ void UploadManager::login(const QString &user, const QString &pass) {
   json["username"] = user;
   json["password"] = pass;
 
-  m_netManager->post(request, QJsonDocument(json).toJson());
+  m_currentReply = m_netManager->post(request, QJsonDocument(json).toJson());
 }
 
 // CORRECTION: Store path
 void UploadManager::uploadFiles(const QList<QString> &filePaths,
                                 const QString &serverPath) {
+  m_cancelled = false;
   if (m_jwtToken.isEmpty()) {
     emit loginFailed("No active session. Please login first.");
     return;
@@ -138,6 +140,7 @@ void UploadManager::startNextUpload() {
   multiPart->append(metaPart);
 
   QNetworkReply *reply = m_netManager->post(request, multiPart);
+  m_currentReply = reply;
   multiPart->setParent(reply);
 
   connect(reply, &QNetworkReply::uploadProgress, this,
@@ -154,7 +157,21 @@ void UploadManager::onUploadProgress(qint64 bytesSent, qint64 bytesTotal) {
 }
 
 void UploadManager::onNetworkFinished(QNetworkReply *reply) {
+  // Ignore replies that are not the current request, e.g. a reply from a
+  // previous login/upload that finished after a new one started.
+  if (reply != m_currentReply) {
+    reply->deleteLater();
+    return;
+  }
+  m_currentReply = nullptr;
   reply->deleteLater();
+
+  // A cancelled upload ends quietly: no token refresh, no retry, no error
+  // message and no further file is sent.
+  if (m_cancelled ||
+      reply->error() == QNetworkReply::OperationCanceledError) {
+    return;
+  }
 
   int statusCode =
       reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -201,9 +218,11 @@ void UploadManager::onNetworkFinished(QNetworkReply *reply) {
         m_state = IDLE;
         emit loginSuccessful();
       } else {
+        m_state = IDLE;
         emit loginFailed("Invalid server response");
       }
     } else {
+      m_state = IDLE;
       emit loginFailed("Login failed: " + QString::number(statusCode));
     }
     return;
@@ -225,6 +244,23 @@ void UploadManager::onNetworkFinished(QNetworkReply *reply) {
   }
 }
 
+void UploadManager::cancel() {
+  // Nothing in flight: do not report a cancellation.
+  if (m_state == IDLE && !m_currentReply && !m_isRefreshing &&
+      m_queue.isEmpty()) {
+    return;
+  }
+  m_queue.clear();
+  m_cancelled = true;
+  if (m_currentReply) {
+    m_currentReply->abort();
+    m_currentReply = nullptr;
+  }
+  m_state = IDLE;
+  m_isRefreshing = false;
+  emit cancelled();
+}
+
 void UploadManager::performTokenRefresh() {
   m_isRefreshing = true;
   QUrl url(m_serverUrl + "/refresh");
@@ -233,7 +269,7 @@ void UploadManager::performTokenRefresh() {
 
   QJsonObject json;
   json["refreshToken"] = m_refreshToken;
-  m_netManager->post(request, QJsonDocument(json).toJson());
+  m_currentReply = m_netManager->post(request, QJsonDocument(json).toJson());
 }
 
 void UploadManager::retryLastAction() {

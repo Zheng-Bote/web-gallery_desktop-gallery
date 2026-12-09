@@ -21,6 +21,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QObject>
+#include <QPointer>
 #include <QQueue>
 #include <QString>
 
@@ -62,12 +63,24 @@ public:
   // CORRECTION: Added serverPath parameter
   void uploadFiles(const QList<QString> &filePaths, const QString &serverPath);
 
+  /**
+   * @brief Cancel the running request and the upload queue.
+   *
+   * Aborts the current network request (login, upload or token refresh),
+   * empties the queue and emits cancelled(). No further file is sent and
+   * neither a token refresh nor an error message is triggered.
+   */
+  void cancel();
+
 signals:
   /** @brief Emitted when login is successful. */
   void loginSuccessful();
 
   /** @brief Emitted when login fails. */
   void loginFailed(const QString &message);
+
+  /** @brief Emitted when the upload was cancelled. */
+  void cancelled();
 
   /**
    * @brief Emitted to report upload progress.
@@ -94,6 +107,9 @@ private:
 
   QNetworkAccessManager *m_netManager;
   QString m_serverUrl;
+
+  QPointer<QNetworkReply> m_currentReply;
+  bool m_cancelled{false};
 
   QString m_jwtToken;
   QString m_refreshToken;

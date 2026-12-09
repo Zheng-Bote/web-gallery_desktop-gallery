@@ -16,9 +16,24 @@
 
 #pragma once
 
+#include <atomic>
+#include <memory>
+#include <stdexcept>
 #include <string>
 
 namespace regeocode {
+
+/**
+ * @brief Thrown when a lookup was cancelled through the cancel flag.
+ */
+class CancelledError : public std::runtime_error {
+public:
+  using runtime_error::runtime_error;
+};
+
+/// Shared cancellation flag; nullptr or a flag that is false means "do not
+/// cancel".
+using CancelFlag = std::shared_ptr<const std::atomic<bool>>;
 
 /**
  * @brief Structure to hold HTTP response data.
@@ -44,13 +59,27 @@ public:
   ~HttpClient();
 
   /**
+   * @brief Set the cancellation flag watched during requests.
+   *
+   * While the flag is set, a running request is aborted by curl and get()
+   * throws CancelledError. Without a flag the behaviour is unchanged.
+   *
+   * @param flag The cancel flag (may be null to cancel nothing).
+   */
+  void set_cancel_flag(CancelFlag flag);
+
+  /**
    * @brief Performs an HTTP GET request.
    *
    * @param url The URL to request.
    * @param timeout Timeout in seconds. Default is 10.
    * @return HttpResponse The response including status code and body.
+   * @throws CancelledError If the cancel flag is set during the request.
    */
   virtual HttpResponse get(const std::string &url, long timeout = 10) const;
+
+private:
+  CancelFlag cancel_flag_;
 };
 
 } // namespace regeocode

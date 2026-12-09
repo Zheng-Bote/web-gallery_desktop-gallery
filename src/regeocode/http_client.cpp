@@ -46,6 +46,18 @@ static size_t WriteCallback(void *contents, size_t size, size_t nmemb,
   return total_size;
 }
 
+/// curl progress callback: returns 1 (abort the transfer) once the cancel
+/// flag is set. curl calls it about once per second, also while connecting.
+static int XferInfoCallback(void *clientp, curl_off_t, curl_off_t, curl_off_t,
+                            curl_off_t) {
+  const auto *flag = static_cast<const std::atomic<bool> *>(clientp);
+  return (flag && flag->load(std::memory_order_relaxed)) ? 1 : 0;
+}
+
+void HttpClient::set_cancel_flag(CancelFlag flag) {
+  cancel_flag_ = std::move(flag);
+}
+
 HttpResponse HttpClient::get(const std::string &url, long timeout) const {
   CURL *curl = curl_easy_init();
   HttpResponse response;
@@ -65,7 +77,22 @@ HttpResponse HttpClient::get(const std::string &url, long timeout) const {
     // User Agent
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "regeocode-cpp/1.0");
 
+    // Cancellation: abort a running transfer via the progress callback.
+    if (cancel_flag_) {
+      curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+      curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, XferInfoCallback);
+      curl_easy_setopt(curl, CURLOPT_XFERINFODATA,
+                       static_cast<const void *>(cancel_flag_.get()));
+    }
+
     CURLcode res = curl_easy_perform(curl);
+
+    if (res == CURLE_ABORTED_BY_CALLBACK && cancel_flag_ &&
+        cancel_flag_->load(std::memory_order_relaxed)) {
+      // The cancel flag stopped the transfer; report cancellation, not error.
+      curl_easy_cleanup(curl);
+      throw CancelledError("HTTP request cancelled");
+    }
 
     if (res != CURLE_OK) {
       response.status_code = 599; // 599 = Network Connect Timeout Error

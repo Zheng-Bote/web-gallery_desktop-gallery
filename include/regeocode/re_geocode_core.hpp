@@ -17,6 +17,7 @@
 #pragma once
 
 #include <chrono>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -57,8 +58,22 @@ struct ApiConfig {
 // NEW: Container for the entire config result
 struct Configuration {
   std::unordered_map<std::string, ApiConfig> apis;
-  std::string quota_file_path = "quota_status.json"; // Default
+  std::string quota_file_path; ///< Empty by default; resolved via
+                               ///< resolve_quota_path().
 };
+
+/**
+ * @brief Resolve the configured quota file against base_dir.
+ *
+ * Empty -> base_dir / "quota_status.json"; relative -> base_dir /
+ * configured; absolute -> unchanged.
+ *
+ * @param configured The configured quota file path (may be empty).
+ * @param base_dir The base directory (e.g. AppDataLocation).
+ * @return std::filesystem::path The resolved path.
+ */
+std::filesystem::path resolve_quota_path(const std::string &configured,
+                                         const std::filesystem::path &base_dir);
 
 class ConfigLoader {
 public:
@@ -84,7 +99,7 @@ public:
       std::unordered_map<std::string, ApiConfig> configs,
       std::vector<ApiAdapterPtr> adapters,
       std::unique_ptr<HttpClient> http_client = std::make_unique<HttpClient>(),
-      const std::string &quota_file_path = "quota_status.json");
+      const std::filesystem::path &quota_file_path = "quota_status.json");
 
   /// Maps a country code (e.g. "DE") to the language of the local lookup.
   using LanguageResolver = std::function<std::string(const std::string &)>;
@@ -97,6 +112,15 @@ public:
    * @param resolver The resolver.
    */
   void set_language_resolver(LanguageResolver resolver);
+
+  /**
+   * @brief Set the cancellation flag for lookups.
+   *
+   * Forwards the flag to the HTTP client and lets throttle() end its wait
+   * early: a set flag makes the next lookup call throw CancelledError.
+   * @param flag The cancel flag (may be null to cancel nothing).
+   */
+  void set_cancel_flag(CancelFlag flag);
 
 
   /**
@@ -162,6 +186,7 @@ private:
   LanguageResolver language_resolver_;
   std::unordered_map<std::string, ApiAdapterPtr> adapters_;
   std::unique_ptr<HttpClient> http_client_;
+  CancelFlag cancel_flag_;
 
   mutable QuotaManager quota_manager_;
 

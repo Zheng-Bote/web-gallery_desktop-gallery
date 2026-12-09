@@ -1,0 +1,40 @@
+# lookup-robustness: Qt Test target for the automatically checkable
+# acceptance criteria (AC-1, AC-2, AC-3, AC-7). The tests bind the sources
+# they need directly; MainWindow is not built in tests. Built only when
+# BUILD_TESTING is ON (see the root CMakeLists.txt).
+
+find_package(Qt6 REQUIRED COMPONENTS Test)
+
+# --- AC-1, AC-2, AC-3: quota file location and cancellable lookup ---
+add_executable(
+  test_regeocode_cancel
+  test_regeocode_cancel.cpp
+  ${CMAKE_SOURCE_DIR}/src/regeocode/re_geocode_core.cpp
+  ${CMAKE_SOURCE_DIR}/src/regeocode/http_client.cpp
+  ${CMAKE_SOURCE_DIR}/src/regeocode/quota_manager.cpp)
+target_link_libraries(
+  test_regeocode_cancel
+  PRIVATE Qt6::Test
+          Qt6::Core
+          Qt6::Network
+          nlohmann_json::nlohmann_json
+          inicpp
+          CURL::libcurl)
+add_test(NAME test_regeocode_cancel COMMAND test_regeocode_cancel)
+
+# --- AC-7: cancellable upload ---
+add_executable(
+  test_upload_cancel
+  test_upload_cancel.cpp
+  ${CMAKE_SOURCE_DIR}/include/UploadManager.hpp
+  ${CMAKE_SOURCE_DIR}/src/UploadManager.cpp
+  ${CMAKE_SOURCE_DIR}/src/rz_photo.cpp)
+target_link_libraries(
+  test_upload_cancel
+  PRIVATE Qt6::Test
+          Qt6::Core
+          Qt6::Network
+          Qt6::Gui
+          Exiv2::exiv2lib
+          Magick++::Magick++)
+add_test(NAME test_upload_cancel COMMAND test_upload_cancel)

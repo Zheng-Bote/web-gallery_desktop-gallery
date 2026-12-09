@@ -68,7 +68,7 @@ Beyond viewing images, it serves as a comprehensive **Metadata Editor** and **Wo
 
 ### 🌍 Geo-Intelligence
 
-- **Reverse Geocoding:** Automatically fetch address data (City, Street, Country) based on GPS coordinates using **OpenStreetMap (Nominatim)**.
+- **Reverse Geocoding:** Automatically fetch address data (City, Street, Country) based on GPS coordinates using **OpenStreetMap (Nominatim)**. Batch lookups show their progress and can be cancelled at any time; the geocoding quota state (`quota_status.json`) is stored in the platform application data directory (`QStandardPaths::AppDataLocation`).
 - **Interactive Map View:** Visualize selected images on a map using Leaflet.js integration.
 - **GPS Data Management:** Read, write, and propagate GPS metadata.
 
@@ -82,7 +82,7 @@ Beyond viewing images, it serves as a comprehensive **Metadata Editor** and **Wo
 ### ☁️ Export & Cloud
 
 - **WebP & AVIF Bulk Export:** Convert images to **WebP** (`WebP/` subfolder) and **AVIF** (`AVIF/` subfolder, quality 75) in multiple sizes (`Original`, `480`, `680`/`640`, `800`, `1024`, `1280`) with resizing, timestamp renaming, and watermarking (`QImageWriter` with automatic `Magick++` fallback for AVIF).
-- **Cloud Upload Client:** Integrated client to upload images and metadata to a CrowQtServer (supports JWT Auth & Refresh Tokens).
+- **Cloud Upload Client:** Integrated client to upload images and metadata to a CrowQtServer (supports JWT Auth & Refresh Tokens). A running login or upload can be cancelled at any time.
 
 ### 🌐 Internationalization
 

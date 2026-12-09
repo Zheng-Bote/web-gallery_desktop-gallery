@@ -683,6 +683,10 @@ No configuration required.</translation>
         <translation>Upload completed successfully.</translation>
     </message>
     <message>
+        <source>Upload cancelled.</source>
+        <translation>Upload cancelled.</translation>
+    </message>
+    <message>
         <location filename="../src/MainWindow.cpp" line="1058"/>
         <source>Map View</source>
         <translation>Map View</translation>
@@ -724,6 +728,14 @@ Files on disk are not deleted.</numerusform>
     <message>
         <source>Lookup cancelled.</source>
         <translation>Lookup cancelled.</translation>
+    </message>
+    <message>
+        <source>A lookup is already running.</source>
+        <translation>A lookup is already running.</translation>
+    </message>
+    <message>
+        <source>Lookup cancelled (%1 of %2 images processed).</source>
+        <translation>Lookup cancelled (%1 of %2 images processed).</translation>
     </message>
     <message>
         <source>Decrypting geocoding configuration...</source>
