@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-09
 supersedes: []
 references: [docs/prd/folder-watch-and-metadata-backup.md, docs/design/folder-watch-and-metadata-backup.md, data/Prioritaetenliste.md]
