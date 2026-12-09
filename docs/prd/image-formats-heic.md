@@ -18,6 +18,10 @@ touches:
   - README.md
   - tests/**
   - docs/adr/0004-heic-heif-support.md
+  - i18n/gallery_de.ts
+  - i18n/gallery_en.ts
+  - CHANGELOG.md
+  - data/Prioritaetenliste.md
 ---
 
 # PRD — Eingelesene Bildformate: JPG/JPEG, PNG, TIFF, BMP, HEIC/HEIF (`image-formats-heic`)

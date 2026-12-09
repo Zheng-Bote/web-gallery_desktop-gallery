@@ -18,6 +18,10 @@ touches:
   - README.md
   - tests/**
   - docs/adr/0004-heic-heif-support.md
+  - i18n/gallery_de.ts
+  - i18n/gallery_en.ts
+  - CHANGELOG.md
+  - data/Prioritaetenliste.md
 ---
 
 # Tech Spec — Eingelesene Bildformate: JPG/JPEG, PNG, TIFF, BMP, HEIC/HEIF (`image-formats-heic`)
@@ -126,7 +130,18 @@ Test-HEIC: eine kleine Datei unter `tests/data/` (z. B. mit `heif-enc` aus einem
 - Pfade für Sidecars werden nur durch Anhängen von `.xmp` gebildet; kein Pfad aus Dateiinhalten.
 - Keine neue Bibliothek im App-Prozess außer dem optionalen Qt-Plugin (ADR 0004).
 
+## Anschluss an den gemergten Code
+
+- **Überwachung (Paket 6):** Das Sidecar wird über eine temporäre Datei und `rename` geschrieben; das ändert den Ordner, also meldet der Watcher die Änderung, und der Scan erkennt sie über `file_mtime` = max(Bild, Sidecar) (AC-6). `.xmp`-Dateien sind keine Bilder und tauchen in `filesChanged` nur über ihr Bild auf: Der Indexer meldet den Bildpfad.
+- **Löschen nicht gesehener Zeilen (Paket 6):** Mit den neuen Filtern sieht der Indexer `*.webp` nicht mehr; deren Zeilen löscht der vorhandene Löschlauf (AC-2). Er läuft nur nach vollständigen Scans und spart ausgeschlossene Bereiche aus.
+- **Sicherung (Paket 6):** `MetadataBackup::backupMetadata` und `restore` unterscheiden nach `ImageFormats::metadataWrite(path)`. Für `Sidecar` gilt der Abschnitt „Index, Umbenennen, Sicherung“; der Manifest-Eintrag hat dann `sidecar` statt `exv`. `countManifestEntries()` zählt Zeilen mit `file` unabhängig davon. Beim Zurückbenennen (`renamedFrom`) wird ein vorhandenes Sidecar mitgenommen.
+- **Worker und Dialoge:** Neue Worker nutzen `QCoreApplication::instance()` als `invokeMethod`-Kontext; Fortschrittsdialoge werden mit `reset()` geschlossen (Paket 1).
+
+## Entscheidungen
+
+- **Export ohne Plugin:** Fehlt das HEIF-Plugin (`ImageFormats::canDecode(path)` falsch), ist der Export für diese Datei gesperrt: Die Export-Aktionen melden für sie „HEIF plugin missing“ und überspringen sie, statt mit einem Dekodierfehler abzubrechen.
+- **Test-HEIC:** `tests/data/sample.heic` (16×16, 648 Byte) enthält `Exif.Image.Copyright = "Test Copyright"` und `Exif.Image.Artist = "Tester"`. Erzeugt aus einem PNG: `sips -s format jpeg a.png --out a.jpg`, `exiv2 -M"set Exif.Image.Copyright Test Copyright" -M"set Exif.Image.Artist Tester" a.jpg`, `heif-enc -q 50 a.jpg -o sample.heic` (libheif übernimmt Exif aus dem JPEG). Tests kopieren die Datei in ein `QTemporaryDir`, nie an Ort und Stelle.
+
 ## Offene Punkte
 
-- ADR 0004 muss angenommen sein, bevor dieser Branch gemergt wird.
-- Ob das Fenster der Einzelansicht beim fehlenden Plugin auch den Export für HEIC sperrt (sonst schlägt er mit Fehlermeldung fehl): Vorschlag sperren; wird bei der Umsetzung im manuellen Protokoll geprüft.
+- Keine. ADR 0004 ist angenommen; der Layer-Glob für `ImageFormats` steht seit ADR 0005 in `sdd.config.yaml`.
