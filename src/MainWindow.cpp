@@ -42,6 +42,7 @@
 #include <QFileDialog>
 #include <QFileIconProvider>
 #include <QGuiApplication>
+#include <QHash>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QMenuBar>
@@ -66,6 +67,10 @@
 static QString normalizedPath(const QString &path) {
   return QDir::cleanPath(QDir(path).absolutePath());
 }
+
+// Item role of a navigation root that stores whether it was opened
+// recursively.
+static constexpr int kRecursiveRole = Qt::UserRole + 1;
 
 // --- Helper for syncing the default structure ---
 static void synchronizeMetaStruct(RzMetadata::DefaultMetaStruct &meta) {
@@ -131,6 +136,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   setupDatabase();
   setupUi();
   createMenu();
+  m_excludedFolders = loadExcludedFolders();
   restoreRootFolders();
 
   // --- LOAD LANGUAGE ---
@@ -173,6 +179,16 @@ void MainWindow::changeEvent(QEvent *event) {
 }
 
 void MainWindow::setupUi() {
+  // folder-watch-and-metadata-backup AC-1, AC-5: events are debounced before
+  // they turn into scans; at most one scan runs at a time (see startNextScan).
+  m_folderWatcher = new QFileSystemWatcher(this);
+  connect(m_folderWatcher, &QFileSystemWatcher::directoryChanged, this,
+          &MainWindow::onDirectoryChanged);
+  m_watchTimer = new QTimer(this);
+  m_watchTimer->setSingleShot(true);
+  m_watchTimer->setInterval(1500);
+  connect(m_watchTimer, &QTimer::timeout, this, &MainWindow::onWatchTimeout);
+
   m_splitter = new QSplitter(this);
   setCentralWidget(m_splitter);
 
@@ -285,6 +301,15 @@ void MainWindow::createMenu() {
       m_folderModel->removeRows(0, m_folderModel->rowCount());
       m_galleryModel->clearFolder();
       saveRootFolders({});
+      // folder-watch-and-metadata-backup AC-6, AC-12: the cache clear also
+      // stops watching every folder and drops the stored exclusions.
+      m_excludedFolders.clear();
+      saveExcludedFolders();
+      m_pendingDirs.clear();
+      if (m_watchTimer)
+        m_watchTimer->stop();
+      if (m_folderWatcher)
+        m_folderWatcher->removePaths(m_folderWatcher->directories());
       QPixmapCache::clear();
       runDbMaintenance([]() { return DatabaseManager::instance().clearDatabase(); },
                        tr("Database cache cleared."));
@@ -501,18 +526,13 @@ void MainWindow::openSrcFolder() {
                                                   QDir::homePath());
   if (dir.isEmpty())
     return;
+  // folder-watch-and-metadata-backup AC-12: opening a folder removes the
+  // exclusions at or below it, so the folder becomes visible again.
+  removeExclusionsUnder(dir);
   addFolderToTree(dir, false);
   rememberRootFolder(dir, false);
   m_statusLabel->setText(tr("Scanning: ") + dir);
-  if (m_activeIndexer) {
-    m_activeIndexer->cancel();
-  }
-  ImageIndexer *indexer = new ImageIndexer(dir);
-  m_activeIndexer = indexer;
-  indexer->setAutoDelete(true);
-  connect(indexer, &ImageIndexer::finished, this,
-          &MainWindow::onIndexerFinished);
-  QThreadPool::globalInstance()->start(indexer);
+  enqueueScan(dir, false, true);
 }
 
 void MainWindow::openSrcFolderRekursive() {
@@ -520,18 +540,11 @@ void MainWindow::openSrcFolderRekursive() {
       this, tr("Open Folder (Recursive)"), QDir::homePath());
   if (dir.isEmpty())
     return;
+  removeExclusionsUnder(dir);
   addFolderToTree(dir, true);
   rememberRootFolder(dir, true);
   m_statusLabel->setText(tr("Scanning recursively: ") + dir);
-  if (m_activeIndexer) {
-    m_activeIndexer->cancel();
-  }
-  ImageIndexer *indexer = new ImageIndexer(dir);
-  m_activeIndexer = indexer;
-  indexer->setAutoDelete(true);
-  connect(indexer, &ImageIndexer::finished, this,
-          &MainWindow::onIndexerFinished);
-  QThreadPool::globalInstance()->start(indexer);
+  enqueueScan(dir, true, true);
 }
 
 QList<MainWindow::RootFolder> MainWindow::loadRootFolders() const {
@@ -602,6 +615,246 @@ void MainWindow::restoreRootFolders() {
     if (!QDir(root.path).exists())
       continue;
     addFolderToTree(root.path, root.recursive, false);
+    // folder-watch-and-metadata-backup AC-4: scan the restored roots in the
+    // background in the mode they were saved with; the UI stays usable.
+    enqueueScan(root.path, root.recursive, false);
+  }
+}
+
+QStringList MainWindow::loadExcludedFolders() const {
+  QStringList result;
+  const QStringList stored =
+      m_settings->value("Navigation/excluded").toStringList();
+  for (const QString &path : stored) {
+    if (!path.isEmpty())
+      result.append(normalizedPath(path));
+  }
+  return result;
+}
+
+void MainWindow::saveExcludedFolders() {
+  m_settings->setValue("Navigation/excluded", m_excludedFolders);
+}
+
+bool MainWindow::isExcluded(const QString &path) const {
+  // folder-watch-and-metadata-backup AC-12: compare with an appended '/', so
+  // "/a/b" does not match the exclusion "/a/bc".
+  const QString clean = normalizedPath(path);
+  for (const QString &folder : m_excludedFolders) {
+    if (clean == folder)
+      return true;
+    const QString prefix = folder.endsWith('/') ? folder : folder + '/';
+    if (clean.startsWith(prefix))
+      return true;
+  }
+  return false;
+}
+
+void MainWindow::removeExclusionsUnder(const QString &path) {
+  const QString clean = normalizedPath(path);
+  const QString prefix = clean.endsWith('/') ? clean : clean + '/';
+  QStringList kept;
+  for (const QString &folder : m_excludedFolders) {
+    if (folder == clean || folder.startsWith(prefix))
+      continue;
+    kept.append(folder);
+  }
+  if (kept.size() != m_excludedFolders.size()) {
+    m_excludedFolders = kept;
+    saveExcludedFolders();
+  }
+}
+
+void MainWindow::enqueueScan(const QString &path, bool recursive, bool front) {
+  const QString clean = normalizedPath(path);
+  // folder-watch-and-metadata-backup AC-12: excluded folders are not scanned.
+  if (isExcluded(clean))
+    return;
+  for (int i = 0; i < m_scanQueue.size(); ++i) {
+    if (m_scanQueue.at(i).path != clean)
+      continue;
+    // A recursive entry covers a non-recursive one for the same folder.
+    m_scanQueue[i].recursive = m_scanQueue.at(i).recursive || recursive;
+    if (front)
+      m_scanQueue.move(i, 0);
+    startNextScan();
+    return;
+  }
+  const ScanRequest request{clean, recursive};
+  if (front)
+    m_scanQueue.prepend(request);
+  else
+    m_scanQueue.append(request);
+  startNextScan();
+}
+
+void MainWindow::startNextScan() {
+  // folder-watch-and-metadata-backup AC-5: never run more than one indexer.
+  if (m_activeIndexer)
+    return;
+  while (!m_scanQueue.isEmpty()) {
+    const ScanRequest request = m_scanQueue.takeFirst();
+    if (isExcluded(request.path))
+      continue;
+    ImageIndexer *indexer =
+        new ImageIndexer(request.path, request.recursive, m_excludedFolders);
+    m_activeIndexer = indexer;
+    indexer->setAutoDelete(true);
+    connect(indexer, &ImageIndexer::finished, this,
+            &MainWindow::onIndexerFinished);
+    connect(indexer, &ImageIndexer::filesChanged, this,
+            &MainWindow::onFilesChanged);
+    QThreadPool::globalInstance()->start(indexer);
+    return;
+  }
+}
+
+void MainWindow::clearScanQueue(const QStringList &paths) {
+  if (paths.isEmpty()) {
+    m_scanQueue.clear();
+    m_pendingDirs.clear();
+    return;
+  }
+  QStringList normalized;
+  for (const QString &path : paths)
+    normalized.append(normalizedPath(path));
+  const auto isAffected = [&normalized](const QString &path) {
+    for (const QString &folder : normalized) {
+      if (path == folder)
+        return true;
+      const QString prefix = folder.endsWith('/') ? folder : folder + '/';
+      if (path.startsWith(prefix))
+        return true;
+    }
+    return false;
+  };
+  QList<ScanRequest> kept;
+  for (const ScanRequest &request : m_scanQueue) {
+    if (!isAffected(request.path))
+      kept.append(request);
+  }
+  m_scanQueue = kept;
+  QSet<QString> pending;
+  for (const QString &dir : m_pendingDirs) {
+    if (!isAffected(dir))
+      pending.insert(dir);
+  }
+  m_pendingDirs = pending;
+}
+
+void MainWindow::watchFolder(const QString &path) {
+  if (!m_folderWatcher)
+    return;
+  const QString cleanPath = normalizedPath(path);
+  if (m_folderWatcher->directories().contains(cleanPath))
+    return;
+  if (m_folderWatcher->addPath(cleanPath))
+    return;
+  // folder-watch-and-metadata-backup AC-1, AC-6: a folder that cannot be
+  // watched (for example because the inotify limit is reached) is reported
+  // once; the application keeps running without watching it.
+  if (!m_watchWarningShown) {
+    m_watchWarningShown = true;
+    qWarning() << "[Watch] Cannot watch folder:" << cleanPath;
+    m_statusLabel->setText(
+        tr("Folder monitoring is limited: some folders are not watched."));
+  }
+}
+
+QStringList MainWindow::subtreePaths(QStandardItem *item) const {
+  QStringList paths;
+  if (!item)
+    return paths;
+  const QString path = item->data(Qt::UserRole).toString();
+  if (!path.isEmpty())
+    paths.append(normalizedPath(path));
+  for (int row = 0; row < item->rowCount(); ++row)
+    paths.append(subtreePaths(item->child(row)));
+  return paths;
+}
+
+QStandardItem *MainWindow::findFolderItem(const QString &path) const {
+  const QString cleanPath = normalizedPath(path);
+  std::function<QStandardItem *(QStandardItem *, const QString &)> find =
+      [&find](QStandardItem *parent, const QString &target)
+      -> QStandardItem * {
+    if (!parent)
+      return nullptr;
+    for (int row = 0; row < parent->rowCount(); ++row) {
+      QStandardItem *child = parent->child(row);
+      if (!child)
+        continue;
+      if (normalizedPath(child->data(Qt::UserRole).toString()) == target)
+        return child;
+      if (QStandardItem *found = find(child, target))
+        return found;
+    }
+    return nullptr;
+  };
+  for (int row = 0; row < m_folderModel->rowCount(); ++row) {
+    QStandardItem *root = m_folderModel->item(row);
+    if (!root)
+      continue;
+    if (normalizedPath(root->data(Qt::UserRole).toString()) == cleanPath)
+      return root;
+    if (QStandardItem *found = find(root, cleanPath))
+      return found;
+  }
+  return nullptr;
+}
+
+void MainWindow::syncWatchedChildren(const QString &path) {
+  const QString cleanPath = normalizedPath(path);
+  QStandardItem *item = findFolderItem(cleanPath);
+  if (!item)
+    return;
+  // Only a recursive root keeps its visible subtree in sync with the disk.
+  bool recursiveSubtree = false;
+  for (QStandardItem *current = item; current;
+       current = current->parent()) {
+    if (current->data(kRecursiveRole).toBool()) {
+      recursiveSubtree = true;
+      break;
+    }
+  }
+  if (!recursiveSubtree)
+    return;
+
+  QSet<QString> diskDirs;
+  QDir dir(cleanPath);
+  dir.setFilter(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+  for (const QFileInfo &entry : dir.entryInfoList()) {
+    const QString childPath = normalizedPath(entry.absoluteFilePath());
+    if (!isExcluded(childPath))
+      diskDirs.insert(childPath);
+  }
+
+  QHash<QString, QStandardItem *> known;
+  for (int row = 0; row < item->rowCount(); ++row) {
+    QStandardItem *child = item->child(row);
+    if (!child)
+      continue;
+    known.insert(normalizedPath(child->data(Qt::UserRole).toString()), child);
+  }
+
+  QFileIconProvider iconProvider;
+  for (const QString &childPath : diskDirs) {
+    if (known.contains(childPath))
+      continue;
+    QStandardItem *subItem = new QStandardItem(
+        iconProvider.icon(QFileIconProvider::Folder),
+        QFileInfo(childPath).fileName());
+    subItem->setData(childPath, Qt::UserRole);
+    item->appendRow(subItem);
+    watchFolder(childPath);
+    addSubfoldersRecursively(childPath, subItem);
+  }
+
+  for (auto it = known.constBegin(); it != known.constEnd(); ++it) {
+    if (diskDirs.contains(it.key()))
+      continue;
+    m_folderWatcher->removePaths(subtreePaths(it.value()));
+    item->removeRow(it.value()->row());
   }
 }
 
@@ -620,6 +873,7 @@ void MainWindow::addFolderToTree(const QString &path, bool recursive,
     if (entry && normalizedPath(entry->data(Qt::UserRole).toString()) ==
                      cleanPath) {
       insertRow = row;
+      m_folderWatcher->removePaths(subtreePaths(entry));
       m_folderModel->removeRow(row);
       break;
     }
@@ -629,7 +883,11 @@ void MainWindow::addFolderToTree(const QString &path, bool recursive,
   QStandardItem *rootItem = new QStandardItem(
       iconProvider.icon(QFileIconProvider::Folder), dir.dirName());
   rootItem->setData(cleanPath, Qt::UserRole);
+  rootItem->setData(recursive, kRecursiveRole);
   m_folderModel->insertRow(insertRow, rootItem);
+  // folder-watch-and-metadata-backup AC-1: every folder of the tree is
+  // watched; a recursive root is filled and watched recursively.
+  watchFolder(cleanPath);
   if (recursive)
     addSubfoldersRecursively(path, rootItem);
   m_treeView->expand(rootItem->index());
@@ -645,11 +903,17 @@ void MainWindow::addSubfoldersRecursively(const QString &path,
   QFileIconProvider iconProvider;
   dir.setFilter(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
   for (const QFileInfo &entry : dir.entryInfoList()) {
+    const QString childPath = normalizedPath(entry.absoluteFilePath());
+    // folder-watch-and-metadata-backup AC-12: removed subfolders stay hidden.
+    if (isExcluded(childPath))
+      continue;
     QStandardItem *subItem = new QStandardItem(
         iconProvider.icon(QFileIconProvider::Folder), entry.fileName());
-    subItem->setData(entry.absoluteFilePath(), Qt::UserRole);
+    subItem->setData(childPath, Qt::UserRole);
+    subItem->setData(false, kRecursiveRole);
     parentItem->appendRow(subItem);
-    addSubfoldersRecursively(entry.absoluteFilePath(), subItem);
+    watchFolder(childPath);
+    addSubfoldersRecursively(childPath, subItem);
   }
 }
 
@@ -693,6 +957,7 @@ void MainWindow::removeSelectedAlbums() {
   QList<QPersistentModelIndex> albums;
   QStringList paths;
   QStringList rootPaths;
+  QStringList exclusions;
   for (const QModelIndex &index : selected) {
     if (hasSelectedAncestor(index))
       continue;
@@ -704,6 +969,10 @@ void MainWindow::removeSelectedAlbums() {
     // are forgotten from the saved navigation list.
     if (!index.parent().isValid())
       rootPaths.append(path);
+    else
+      // folder-watch-and-metadata-backup AC-12: removed subfolders of a
+      // recursive root stay excluded across restarts.
+      exclusions.append(path);
   }
 
   if (QMessageBox::question(
@@ -725,23 +994,42 @@ void MainWindow::removeSelectedAlbums() {
     }
   }
 
+  bool exclusionsChanged = false;
+  for (const QString &path : exclusions) {
+    if (isExcluded(path))
+      continue;
+    m_excludedFolders.append(path);
+    exclusionsChanged = true;
+  }
+  if (exclusionsChanged)
+    saveExcludedFolders();
+
   for (const QPersistentModelIndex &album : albums) {
-    if (album.isValid())
-      m_folderModel->removeRow(album.row(), album.parent());
+    if (!album.isValid())
+      continue;
+    // folder-watch-and-metadata-backup AC-6: stop watching the removed
+    // subtree before its tree entries disappear.
+    m_folderWatcher->removePaths(
+        subtreePaths(m_folderModel->itemFromIndex(album)));
+    m_folderModel->removeRow(album.row(), album.parent());
   }
 
   forgetRootFolders(rootPaths);
 
   runDbMaintenance(
       [paths]() { return DatabaseManager::instance().deleteFolders(paths); },
-      tr("Album removed."));
+      tr("Album removed."), paths);
 }
 
 void MainWindow::runDbMaintenance(std::function<bool()> job,
-                                  const QString &doneMessage) {
+                                  const QString &doneMessage,
+                                  const QStringList &affectedPaths) {
   if (m_activeIndexer) {
     m_activeIndexer->cancel();
   }
+  // folder-watch-and-metadata-backup AC-6: discard the queued scans of the
+  // affected folders. An empty list (cache clear) discards all of them.
+  clearScanQueue(affectedPaths);
   m_statusLabel->setText(tr("Updating database..."));
   QtConcurrent::run(std::move(job))
       .then(this, [this, doneMessage](bool ok) {
@@ -765,8 +1053,41 @@ void MainWindow::onGalleryDoubleClicked(const QModelIndex &index) {
 }
 
 void MainWindow::onIndexerFinished() {
+  m_activeIndexer = nullptr;
   m_statusLabel->setText(tr("Scan complete."));
   m_galleryModel->select();
+  // folder-watch-and-metadata-backup AC-5: the next queued scan may start now.
+  startNextScan();
+}
+
+void MainWindow::onFilesChanged(const QStringList &paths) {
+  // folder-watch-and-metadata-backup AC-2: a changed file gets a fresh
+  // preview; the gallery reload follows in onIndexerFinished().
+  for (const QString &path : paths)
+    QPixmapCache::remove("thumb_" + path);
+}
+
+void MainWindow::onDirectoryChanged(const QString &path) {
+  const QString cleanPath = normalizedPath(path);
+  if (isExcluded(cleanPath))
+    return;
+  // folder-watch-and-metadata-backup AC-5: debounce a burst of file system
+  // events into one scan per folder.
+  m_pendingDirs.insert(cleanPath);
+  if (m_watchTimer)
+    m_watchTimer->start();
+}
+
+void MainWindow::onWatchTimeout() {
+  const QSet<QString> pending = m_pendingDirs;
+  m_pendingDirs.clear();
+  for (const QString &path : pending) {
+    if (isExcluded(path))
+      continue;
+    if (QDir(path).exists())
+      syncWatchedChildren(path);
+    enqueueScan(path, false, false);
+  }
 }
 
 void MainWindow::onImageChanged(const QString &path) {

@@ -470,6 +470,11 @@
         <translation>Scan abgeschlossen.</translation>
     </message>
     <message>
+        <location filename="../src/MainWindow.cpp" line="641"/>
+        <source>Folder monitoring is limited: some folders are not watched.</source>
+        <translation>Ordnerüberwachung ist eingeschränkt: Einige Ordner werden nicht überwacht.</translation>
+    </message>
+    <message>
         <location filename="../src/MainWindow.cpp" line="498"/>
         <source>Selected %1 images.</source>
         <translation>%1 Bilder ausgewählt.</translation>

@@ -24,6 +24,7 @@
 #include "UploadManager.hpp"
 
 #include <QEvent> // Important for changeEvent
+#include <QFileSystemWatcher>
 #include <QFutureWatcher>
 #include <QLabel>
 #include <QListView>
@@ -33,8 +34,10 @@
 #include <QProgressDialog>
 #include <QQueue>
 #include <QSettings>
+#include <QSet>
 #include <QSplitter>
 #include <QStandardItemModel>
+#include <QTimer>
 #include <QTranslator>
 #include <QTreeView>
 #include <atomic>
@@ -85,6 +88,9 @@ private slots:
   void onFolderClicked(const QModelIndex &index);
   void onGalleryDoubleClicked(const QModelIndex &index);
   void onIndexerFinished();
+  void onDirectoryChanged(const QString &path);
+  void onWatchTimeout();
+  void onFilesChanged(const QStringList &paths);
 
   void showContextMenu(const QPoint &pos);
   void showFolderContextMenu(const QPoint &pos);
@@ -141,14 +147,32 @@ private:
     bool recursive{false};
   };
 
+  struct ScanRequest {
+    QString path;
+    bool recursive{false};
+  };
+
   QList<RootFolder> loadRootFolders() const;
   void saveRootFolders(const QList<RootFolder> &roots);
   void rememberRootFolder(const QString &path, bool recursive);
   void forgetRootFolders(const QStringList &paths);
   void restoreRootFolders();
 
+  QStringList loadExcludedFolders() const;
+  void saveExcludedFolders();
+  bool isExcluded(const QString &path) const;
+  void removeExclusionsUnder(const QString &path);
+
+  void enqueueScan(const QString &path, bool recursive, bool front);
+  void startNextScan();
+  void clearScanQueue(const QStringList &paths);
+
   void addFolderToTree(const QString &path, bool recursive, bool select = true);
   void addSubfoldersRecursively(const QString &path, QStandardItem *parentItem);
+  void watchFolder(const QString &path);
+  QStringList subtreePaths(QStandardItem *item) const;
+  QStandardItem *findFolderItem(const QString &path) const;
+  void syncWatchedChildren(const QString &path);
 
   /**
    * @brief Run a database maintenance job on a worker thread.
@@ -158,8 +182,11 @@ private:
    *
    * @param job Blocking database job; returns true on success.
    * @param doneMessage Status bar text shown on success.
+   * @param affectedPaths Queue entries equal to or below these paths are
+   *        discarded; an empty list discards the whole queue.
    */
-  void runDbMaintenance(std::function<bool()> job, const QString &doneMessage);
+  void runDbMaintenance(std::function<bool()> job, const QString &doneMessage,
+                        const QStringList &affectedPaths = {});
 
   QList<QString> getSelectedFilePaths();
 
@@ -262,4 +289,14 @@ private:
   UploadManager *m_uploader;
   QProgressDialog *m_uploadProgressDlg;
   QPointer<ImageIndexer> m_activeIndexer;
+
+  // --- Folder watch (AC-1 to AC-6) ---
+  QList<ScanRequest> m_scanQueue;
+  QFileSystemWatcher *m_folderWatcher{nullptr};
+  QTimer *m_watchTimer{nullptr};
+  QSet<QString> m_pendingDirs;
+  bool m_watchWarningShown{false};
+
+  // --- Persistent exclusions (AC-12) ---
+  QStringList m_excludedFolders;
 };

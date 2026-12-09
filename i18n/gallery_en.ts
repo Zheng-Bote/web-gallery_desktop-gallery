@@ -446,6 +446,11 @@
         <translation>Scan complete.</translation>
     </message>
     <message>
+        <location filename="../src/MainWindow.cpp" line="641"/>
+        <source>Folder monitoring is limited: some folders are not watched.</source>
+        <translation>Folder monitoring is limited: some folders are not watched.</translation>
+    </message>
+    <message>
         <location filename="../src/MainWindow.cpp" line="498"/>
         <source>Selected %1 images.</source>
         <translation>Selected %1 images.</translation>
