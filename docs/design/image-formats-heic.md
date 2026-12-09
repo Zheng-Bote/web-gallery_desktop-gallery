@@ -1,0 +1,132 @@
+---
+feature: image-formats-heic
+status: draft
+archive-after:
+touches:
+  - include/ImageFormats.hpp
+  - src/ImageFormats.cpp
+  - include/rz_photo.hpp
+  - src/rz_photo.cpp
+  - include/picture_widget.h
+  - src/picture_widget.cpp
+  - src/ImageIndexer.cpp
+  - src/ThumbnailDelegate.cpp
+  - src/MetadataBackup.cpp
+  - include/MetadataBackup.hpp
+  - src/MainWindow.cpp
+  - CMakeLists.txt
+  - README.md
+  - tests/**
+  - docs/adr/0004-heic-heif-support.md
+---
+
+# Tech Spec — Eingelesene Bildformate: JPG/JPEG, PNG, TIFF, BMP, HEIC/HEIF (`image-formats-heic`)
+
+Setzt das PRD `docs/prd/image-formats-heic.md` um. Die Verfassung hat Vorrang; diese Tech Spec darf sie präzisieren, nie lockern. Grundlage ist ADR 0004 (und ADR 0003 für die Sicherung).
+
+Baut auf `folder-watch-and-metadata-backup` auf (Löschen nicht gesehener Zeilen im Indexer, `MetadataBackup`); umgesetzt wird nach dessen Merge.
+
+## Architektur
+
+### Gemeinsame Formatdefinition (AC-1, AC-9)
+
+Neues Modul `include/ImageFormats.hpp` / `src/ImageFormats.cpp` (Business-Logik, ohne Widgets):
+
+```cpp
+namespace ImageFormats {
+enum class MetadataWrite { None, InFile, Sidecar };
+
+/// Lower-case suffixes the gallery reads: jpg jpeg png tif tiff bmp heic heif.
+const QStringList &readableSuffixes();
+/// Name filters for QDir/QDirIterator ("*.jpg", ...); used with
+/// QDir::Files and case-insensitive matching.
+QStringList nameFilters();
+bool isReadable(const QString &path);              // by suffix, any case
+bool hasMetadataRead(const QString &path);         // all readable formats except bmp
+MetadataWrite metadataWrite(const QString &path);  // heic/heif -> Sidecar; jpg jpeg png tif tiff -> InFile; bmp -> None
+QString sidecarPath(const QString &path);          // path + ".xmp"
+bool canDecode(const QString &path);               // QImageReader::supportedImageFormats() contains the format
+}
+```
+
+- `Photo::allSupportedTypes`, `Photo::metaSupportedTypes` und `PictureWidget::validMetaImageTypes` entfallen; `Photo::isValidImageType()`/`hasMetadataSupport()` und `PictureWidget::checkValidMetaImg()` rufen `ImageFormats`.
+- `ImageIndexer` nutzt `ImageFormats::nameFilters()`; `QDirIterator` mit `QDir::Files` filtert Namen ohne `QDir::CaseSensitive` unabhängig von der Schreibweise. Die bisherige doppelte Großschreib-Liste entfällt. WebP-Einträge verschwinden durch das Löschen nicht gesehener Zeilen aus Paket 6 (AC-2).
+- Der WebP-Export (`convertImage`, …) bleibt unverändert; er prüft nur, ob die Quelle lesbar ist.
+
+### Metadaten-Zugriff mit Sidecar (AC-4, AC-5)
+
+Neue Klasse in `rz_photo` (privat zu `Photo`, Header `include/rz_photo.hpp`):
+
+```cpp
+class MetadataHandle {
+public:
+  /// Opens the image (read) and, for MetadataWrite::Sidecar, the sidecar if it
+  /// exists; overlays the sidecar's XMP onto the image's XMP and, via
+  /// Exiv2::copyXmpToExif / copyXmpToIptc, onto Exif and IPTC.
+  static std::unique_ptr<MetadataHandle> open(const QString &path);
+  Exiv2::ExifData &exifData();
+  Exiv2::IptcData &iptcData();
+  Exiv2::XmpData &xmpData();
+  /// InFile: image->writeMetadata(). Sidecar: copyExifToXmp/copyIptcToXmp into
+  /// the XMP set and write it to sidecarPath(path) via an Exiv2 XMP sidecar
+  /// image (ImageFactory::create(ImageType::xmp, ...)). The image file is not
+  /// opened for writing. None: throws.
+  void save();
+};
+```
+
+- Alle Stellen in `src/rz_photo.cpp`, die heute `ImageFactory::open(...)` + `readMetadata()` (+ `writeMetadata()`) nutzen, verwenden `MetadataHandle::open(...)` und `save()`. Lesen in `src/picture_widget.cpp` (Metadaten-Tabellen) ebenso; Schreiben im `PictureWidget` läuft schon über `Photo`.
+- `Photo::readSummary()` (Indexer, Galerie) liest damit auch das Sidecar (AC-5).
+- Geschrieben wird das Sidecar atomar: in `<sidecar>.tmp` schreiben, dann `QFile::rename` über das alte (bei vorhandenem Ziel vorher entfernen, unter Windows nötig) – oder `QSaveFile` beim Kopieren der von Exiv2 erzeugten Datei.
+
+### Index, Umbenennen, Sicherung (AC-6 bis AC-8)
+
+- `ImageIndexer`: für `MetadataWrite::Sidecar` gilt als `file_mtime` das Maximum aus Bild und Sidecar (AC-6). Sidecars selbst werden nicht als Bilder aufgenommen (Endung `.xmp`).
+- `Photo::renameImageToTimestamp()`: existiert `sidecarPath(alt)`, wird es nach `sidecarPath(neu)` umbenannt; schlägt das fehl, wird das Bild zurückbenannt und `false` geliefert (AC-7).
+- `MetadataBackup::backupMetadata(path)`: für `Sidecar`-Formate wird statt `.exv` eine Kopie `NNNNNN.xmp` des Sidecars abgelegt; Manifest-Eintrag `{"file": path, "sidecar": "NNNNNN.xmp"}` bzw. `{"file": path, "sidecar": null}`, wenn keines existierte. `restore()` kopiert die Sicherung zurück bzw. löscht das Sidecar bei `null` (AC-8). `recordRename` bleibt; das Zurückbenennen nimmt das Sidecar mit.
+
+### Anzeige ohne Plugin (AC-3)
+
+- `ThumbnailDelegate` und `PictureWidget`: liefert `QImageReader` kein Bild und ist `ImageFormats::canDecode(path)` falsch, wird ein Platzhalter (Icon + `tr("HEIF plugin missing")`) gezeichnet. Metadaten-Tabellen funktionieren unabhängig davon.
+- Beim Start wird einmal protokolliert (`qInfo()`), ob `heic`/`heif` in `QImageReader::supportedImageFormats()` stehen.
+
+### Plattformen und Bau
+
+- macOS: `qmacheif` gehört zu Qt Image Formats und wird von `macdeployqt` mitgeliefert; `create_dmg.sh` braucht keine Änderung. Prüfen, dass `libqmacheif.dylib` im Bundle unter `Contents/PlugIns/imageformats/` liegt.
+- Linux/Windows: README beschreibt das Plugin als Laufzeitvoraussetzung (Paket `qt6-heic-image-plugin` bzw. `kimageformats` mit HEIF, oder Bau aus `github.com/novomesk/qt-heic-image-plugin` mit libheif) und die LGPL-Lizenzen. `CMakeLists.txt` ändert sich nur für die neuen Quellen und Tests.
+
+## Schnittstellen
+
+Siehe oben: `ImageFormats`, `MetadataHandle`; Manifest-Erweiterung `sidecar` in `MetadataBackup` (ADR 0003, ADR 0004).
+
+## Datenmodell
+
+- Kein Schemawechsel. `file_mtime` von HEIC/HEIF-Zeilen kann vom Sidecar stammen.
+- Dateisystem: Sidecar `<Bild>.<endung>.xmp` neben dem Bild; Sicherungen zusätzlich `NNNNNN.xmp`.
+
+## Umsetzung der Akzeptanzkriterien
+
+| AC | Umsetzung | Test |
+|---|---|---|
+| AC-1 | `ImageFormats`, `ImageIndexer` | `tests/test_image_formats.cpp`: `readable_ac1` |
+| AC-2 | Indexer-Löschlauf (Paket 6) mit neuen Filtern | `tests/test_image_indexer.cpp`: `dropsWebp_ac2` |
+| AC-3 | Platzhalter in `ThumbnailDelegate`/`PictureWidget` | manuell, `tests/manual/image-formats-heic.md` (mit und ohne Plugin) |
+| AC-4 | `MetadataHandle::save` (Sidecar) | `tests/test_metadata_handle.cpp`: `heicWritesSidecar_ac4` (prüft SHA-256 der HEIC-Datei vor/nach) |
+| AC-5 | `MetadataHandle::open` (Überlagerung) | `tests/test_metadata_handle.cpp`: `sidecarOverrides_ac5` |
+| AC-6 | `file_mtime` = max(Bild, Sidecar) | `tests/test_image_indexer.cpp`: `sidecarChange_ac6` |
+| AC-7 | `renameImageToTimestamp` | `tests/test_metadata_handle.cpp`: `renameMovesSidecar_ac7` |
+| AC-8 | `MetadataBackup` mit Sidecar | `tests/test_metadata_backup.cpp`: `heicSidecarRoundTrip_ac8`, `heicNoSidecarRestore_ac8` |
+| AC-9 | `MetadataWrite::InFile` unverändert | `tests/test_metadata_handle.cpp`: `jpegInFile_ac9` |
+
+Test-HEIC: eine kleine Datei unter `tests/data/` (z. B. mit `heif-enc` aus einem 16×16-PNG erzeugt, mit Exif); sie braucht zum Lesen der Metadaten kein Qt-Plugin, nur Exiv2.
+
+## Sicherheit
+
+- Sidecars enthalten dieselben Metadaten (auch GPS) wie sonst die Bilddatei; sie liegen neben dem Bild mit den Rechten des Ordners.
+- Pfade für Sidecars werden nur durch Anhängen von `.xmp` gebildet; kein Pfad aus Dateiinhalten.
+- Keine neue Bibliothek im App-Prozess außer dem optionalen Qt-Plugin (ADR 0004).
+
+## Offene Punkte
+
+- ADR 0004 muss angenommen sein, bevor dieser Branch gemergt wird.
+- Ob das Fenster der Einzelansicht beim fehlenden Plugin auch den Export für HEIC sperrt (sonst schlägt er mit Fehlermeldung fehl): Vorschlag sperren; wird bei der Umsetzung im manuellen Protokoll geprüft.
