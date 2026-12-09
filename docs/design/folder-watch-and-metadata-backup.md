@@ -131,7 +131,13 @@ public:
 - Pfade aus `manifest.jsonl` werden beim Wiederherstellen nur als Ziele innerhalb der Einträge verwendet; Umbenennen überschreibt nie eine vorhandene Datei.
 - Alle neuen SQL-Anweisungen sind gebunden.
 
+## Anschluss an den gemergten Code
+
+- Pfade (Ausschlüsse, Watcher, Warteschlange) benutzen die Normalform `normalizedPath()` aus `MainWindow.cpp` (Paket 2), wie `Navigation/roots`.
+- `removeSelectedAlbums()` unterscheidet schon Wurzeln (`!index.parent().isValid()`) für `forgetRootFolders`; die übrigen entfernten Einträge sind die Ausschlüsse aus Teil C.
+- Der Adress-Lookup (Paket 1) ist abbrechbar: `begin()` läuft im GUI-Thread nach dem Belegen von `m_geoCancel` und vor dem Start des Workers; schlägt `begin()` fehl, wird `m_geoCancel` wie auf jedem anderen frühen Ausstieg zurückgesetzt. Eine Datei, deren Lookup per `CancelledError` endet, wurde gesichert, aber nicht geändert; das ist harmlos.
+- Fortschrittsdialoge werden programmatisch mit `reset()` geschlossen, nie mit `close()` (Paket 1).
+
 ## Offene Punkte
 
-- ADR 0003 muss angenommen sein, bevor dieser Branch gemergt wird.
-- `src/MetadataBackup.*` und `src/RestoreBackupDialog.*` stehen in keinem Layer-Glob von `sdd.config.yaml`; eine Erweiterung der Globs braucht eine eigene Konfigurationsänderung (Entscheidung des Menschen).
+- Keine. ADR 0003 ist angenommen; die Layer-Globs für `MetadataBackup` und `RestoreBackupDialog` stehen seit ADR 0005 in `sdd.config.yaml`.
