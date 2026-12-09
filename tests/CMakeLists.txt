@@ -55,3 +55,24 @@ target_link_libraries(
           Qt6::Sql
           Qt6::Widgets)
 add_test(NAME test_gallery_model COMMAND test_gallery_model)
+
+# --- folder-watch-and-metadata-backup AC-3, AC-12: incremental scan and
+# folder exclusions. The test runs ImageIndexer against a test database
+# (QStandardPaths test mode) and generated images; MainWindow is not built. ---
+add_executable(
+  test_image_indexer
+  test_image_indexer.cpp
+  ${CMAKE_SOURCE_DIR}/include/ImageIndexer.hpp
+  ${CMAKE_SOURCE_DIR}/src/ImageIndexer.cpp
+  ${CMAKE_SOURCE_DIR}/src/rz_photo.cpp
+  ${CMAKE_SOURCE_DIR}/src/DatabaseManager.cpp)
+target_link_libraries(
+  test_image_indexer
+  PRIVATE Qt6::Test
+          Qt6::Core
+          Qt6::Gui
+          Qt6::Sql
+          Qt6::Widgets
+          Exiv2::exiv2lib
+          Magick++::Magick++)
+add_test(NAME test_image_indexer COMMAND test_image_indexer)
