@@ -76,3 +76,19 @@ target_link_libraries(
           Exiv2::exiv2lib
           Magick++::Magick++)
 add_test(NAME test_image_indexer COMMAND test_image_indexer)
+
+# --- folder-watch-and-metadata-backup AC-7, AC-8, AC-9, AC-10: backup
+# failure handling, round trip, restore of renames and missing files, pruning.
+# The dialog and the responsiveness (AC-11) are checked manually. ---
+add_executable(
+  test_metadata_backup
+  test_metadata_backup.cpp
+  ${CMAKE_SOURCE_DIR}/include/MetadataBackup.hpp
+  ${CMAKE_SOURCE_DIR}/src/MetadataBackup.cpp)
+target_link_libraries(
+  test_metadata_backup
+  PRIVATE Qt6::Test
+          Qt6::Core
+          Qt6::Gui
+          Exiv2::exiv2lib)
+add_test(NAME test_metadata_backup COMMAND test_metadata_backup)

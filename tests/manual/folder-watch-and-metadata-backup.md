@@ -1,8 +1,8 @@
 # Manual check protocol — folder-watch-and-metadata-backup
 
 Manual checks for the acceptance criteria that the automated tests cannot cover
-(AC-1, AC-2, AC-4, AC-5, AC-6 and the restart part of AC-12). Run them against
-a build of the branch before merging.
+(AC-1, AC-2, AC-4, AC-5, AC-6, the restore dialog of AC-9, AC-11 and the
+restart part of AC-12). Run them against a build of the branch before merging.
 
 ## Prerequisites
 
@@ -98,6 +98,49 @@ a build of the branch before merging.
 - folder-watch-and-metadata-backup AC-6: **Clear Database Cache...** stops
   watching every folder, so later file changes do not start a scan; the
   navigation and the gallery stay empty.
+
+## folder-watch-and-metadata-backup AC-9: restore dialog lists and restores a backup
+
+**Steps**
+
+1. Select several images and choose **Metadata > Write default Copyright to
+   selected**; wait for the operation to finish.
+2. Change the Copyright of one of those images with another program and select
+   a new name for another one under **Pictures > Rename selected to Timestamp**.
+3. Choose **Metadata > Restore Backup...**.
+4. Check the table, select the operation of step 1 and click **Restore**, then
+   confirm.
+
+**Expected result**
+
+- folder-watch-and-metadata-backup AC-9: the dialog lists the stored operations
+  newest first with time, a readable operation name and the number of files.
+- folder-watch-and-metadata-backup AC-9: after restoring, the metadata of the
+  images equals the state before step 1, and a renamed image has its old name
+  back when that name is free.
+- folder-watch-and-metadata-backup AC-9: the gallery shows the restored values
+  and names, and skipped files (for example a file deleted in between) are
+  reported by name.
+- folder-watch-and-metadata-backup AC-9: the restored operation stays in the
+  list; restoring it a second time is harmless.
+
+## folder-watch-and-metadata-backup AC-11: backup and restore keep the UI responsive
+
+**Steps**
+
+1. Select about 300 images and start **Metadata > Address lookup for selected
+   pictures** (or **Write ALL default Metadata to selected**).
+2. While the operation runs, move the window, scroll the gallery and click in
+   the navigation.
+3. Choose **Metadata > Restore Backup...** and restore the operation that just
+   ran; again interact with the window while the restore is running.
+
+**Expected result**
+
+- folder-watch-and-metadata-backup AC-11: the window stays responsive during
+  backup and restore; scrolling, selection and navigation keep working.
+- folder-watch-and-metadata-backup AC-11: the status bar reports progress and
+  the completion message names the restored and skipped files.
 
 ## folder-watch-and-metadata-backup AC-12: removed subfolder stays removed
 
