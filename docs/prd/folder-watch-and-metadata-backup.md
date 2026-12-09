@@ -48,11 +48,12 @@ Die Galerie folgt Änderungen in geöffneten Ordnern selbst. Jede Massenänderun
 - Sicherung vor Änderungen im `PictureWidget` (Einzelbearbeitung) und vor Exporten (die Originale ändern sich dort nicht).
 - Wiederherstellen einzelner Dateien aus einer Sicherung; wiederhergestellt wird eine Operation als Ganzes.
 - Sicherung von HEIC/HEIF-Sidecars (kommt mit Paket 7, Punkt 3.4).
+- Erkennen von Änderungen an Ort und Stelle (ohne Änderung des Ordners) ohne Scan; jede Datei einzeln zu überwachen stößt an die Grenze offener Dateien. Ein späterer manueller Re-Scan durch den Nutzer, der auch Dateien mit unveränderter Größe und Änderungszeit über einen Datei-Hash erkennt, ist ein eigenes Vorhaben.
 
 ## Akzeptanzkriterien
 
 - **AC-1** Ein neues Bild in einem Ordner der Navigation erscheint innerhalb von 5 s in der Galerie, ohne Zutun des Nutzers.
-- **AC-2** Ändert ein anderes Programm die Metadaten eines Bildes, zeigt die Galerie innerhalb von 5 s die neuen Werte (Copyright, GPS) und ein neues Vorschaubild.
+- **AC-2** Ändert ein anderes Programm die Metadaten eines Bildes über eine temporäre Datei, die es danach an die Stelle des Bildes umbenennt (so arbeitet z. B. exiftool), zeigt die Galerie innerhalb von 5 s die neuen Werte (Copyright, GPS) und ein neues Vorschaubild. Ein Programm, das die Datei an Ort und Stelle überschreibt, ändert den Ordner nicht; diese Änderung zeigt die Galerie nach dem nächsten Scan des Ordners (Öffnen, Start, neue oder gelöschte Datei im Ordner).
 - **AC-3** Ein gelöschtes oder verschobenes Bild verschwindet innerhalb von 5 s aus Galerie und Datenbank; das gilt auch für jeden Scan beim Öffnen eines Ordners.
 - **AC-4** Beim Start werden die wiederhergestellten Wurzelordner im Hintergrund inkrementell gescannt; die Oberfläche bleibt bedienbar.
 - **AC-5** Viele Änderungen in kurzer Zeit (z. B. 500 kopierte Dateien) werden zu wenigen Scans zusammengefasst; es läuft höchstens ein Scan gleichzeitig, und ein Scan aus der Überwachung bricht keinen vom Nutzer gestarteten Scan ab.

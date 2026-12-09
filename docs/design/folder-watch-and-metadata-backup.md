@@ -45,6 +45,7 @@ Baut auf `lookup-robustness` (Test-Target, Abbruch-Flag im Lookup) und `navigati
 - `directoryChanged(dir)` sammelt `dir` in `QSet<QString> m_pendingDirs` und startet einen `QTimer` (single shot, 1500 ms, bei jedem Ereignis neu gestartet). Läuft er ab, wird je gesammeltem Ordner ein nicht rekursiver Scan eingereiht (`front = false`) (AC-5).
 - Neue oder gelöschte Unterordner in einem rekursiv geöffneten Wurzelordner: Gehört `dir` zu einem rekursiven Teilbaum, werden die Kind-Einträge dieses Knotens im Baum mit dem Dateisystem abgeglichen (neue Unterordner einhängen und überwachen, verschwundene entfernen).
 - Nach `filesChanged(paths)`: `QPixmapCache::remove("thumb_" + path)` je Pfad (AC-2); `onIndexerFinished()` ruft wie bisher `m_galleryModel->select()`.
+- `QFileSystemWatcher` meldet für Ordner nur Änderungen ihrer Einträge (anlegen, löschen, umbenennen). Ein Schreiben an Ort und Stelle (auch Exiv2s eigenes `writeMetadata`) löst kein `directoryChanged` aus; der inkrementelle Scan erkennt es später an Größe oder Änderungszeit (AC-2, eingeschränkt). Einzelne Dateien werden bewusst nicht überwacht.
 - Eigene Schreibvorgänge (Metadaten, Umbenennen) lösen ebenfalls Ereignisse aus; der inkrementelle Scan überspringt unveränderte Dateien, daher ist das gewollt und billig.
 
 ### Teil B: Sicherung und Wiederherstellung (AC-7 bis AC-11)
