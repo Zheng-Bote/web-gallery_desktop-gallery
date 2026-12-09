@@ -47,6 +47,15 @@ Baut auf `lookup-robustness` (Test-Target, Abbruch-Flag im Lookup) und `navigati
 - Nach `filesChanged(paths)`: `QPixmapCache::remove("thumb_" + path)` je Pfad (AC-2); `onIndexerFinished()` ruft wie bisher `m_galleryModel->select()`.
 - Eigene Schreibvorgänge (Metadaten, Umbenennen) lösen ebenfalls Ereignisse aus; der inkrementelle Scan überspringt unveränderte Dateien, daher ist das gewollt und billig.
 
+### Teil C: Ausschlüsse entfernter Unterordner (AC-12)
+
+- Neuer Einstellungsblock `Navigation/excluded` (Liste absoluter, bereinigter Pfade) neben `Navigation/roots` aus Paket 2; Methoden `loadExcludedFolders()`, `saveExcludedFolders()` in `MainWindow`, gehalten in `QStringList m_excludedFolders`.
+- `removeSelectedAlbums()`: entfernte Einträge, die keine Wurzel sind, kommen in die Liste.
+- `bool isExcluded(const QString &path) const`: wahr, wenn `path` gleich einem Ausschluss ist oder darunter liegt (Vergleich mit angehängtem `/`, kein Präfix-Fehler bei `/a/b` gegen `/a/bc`).
+- `addSubfoldersRecursively()`, der Baumabgleich der Überwachung und `enqueueScan()` überspringen ausgeschlossene Pfade. Der rekursive `ImageIndexer` erhält die Ausschlüsse als `QStringList` (Konstruktorparameter `excluded`) und überspringt Dateien darunter; das Löschen nicht gesehener Zeilen lässt die schon von „Album entfernen“ gelöschten Zeilen unberührt.
+- `openSrcFolder()`/`openSrcFolderRekursive()` entfernen alle Ausschlüsse gleich dem geöffneten Pfad oder darunter.
+- „Clear Database Cache“ leert auch die Ausschlüsse.
+
 ### Teil B: Sicherung und Wiederherstellung (AC-7 bis AC-11)
 
 **`MetadataBackup`** (`include/MetadataBackup.hpp`, `src/MetadataBackup.cpp`, Business-Logik, ohne Widgets):
@@ -114,6 +123,7 @@ public:
 | AC-9 | `restore` (Rename rückwärts), `RestoreBackupDialog` | `tests/test_metadata_backup.cpp`: `restoreRename_ac9`, `restoreSkipsMissing_ac9`; Dialog manuell |
 | AC-10 | Aufräumen in `begin` | `tests/test_metadata_backup.cpp`: `keepsNewest20_ac10` |
 | AC-11 | Worker/`QtConcurrent` | Review + manuell |
+| AC-12 | `m_excludedFolders`, `isExcluded`, Indexer-Parameter `excluded` | `tests/test_image_indexer.cpp`: `skipsExcluded_ac12`; Neustart manuell |
 
 ## Sicherheit
 

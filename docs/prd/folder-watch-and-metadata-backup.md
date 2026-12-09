@@ -20,7 +20,7 @@ touches:
 
 # PRD — Ordner automatisch aktualisieren und Sicherung vor Massenänderungen (`folder-watch-and-metadata-backup`)
 
-Paket 6 der Prioritätenliste (`data/Prioritaetenliste.md`, Punkte 4.1 und 4.2). Die Entscheidung zum Sicherungsformat steht in ADR 0003.
+Paket 6 der Prioritätenliste (`data/Prioritaetenliste.md`, Punkte 4.1, 4.2 und 4.3). Die Entscheidung zum Sicherungsformat steht in ADR 0003.
 
 ## Problem
 
@@ -41,6 +41,7 @@ Die Galerie folgt Änderungen in geöffneten Ordnern selbst. Jede Massenänderun
 - Inkrementeller Scan der wiederhergestellten Wurzelordner beim Start (ergänzt Paket 2).
 - Sicherung von Exif, IPTC und XMP jeder betroffenen Datei vor Adress-Lookup, Default-Metadaten (Copyright, GPS, alle) und Umbenennen.
 - Dialog zum Wiederherstellen einer Sicherung.
+- Entfernte Unterordner rekursiver Wurzelordner bleiben über Neustarts entfernt (4.3).
 
 ## Nicht-Ziele
 
@@ -61,3 +62,4 @@ Die Galerie folgt Änderungen in geöffneten Ordnern selbst. Jede Massenänderun
 - **AC-9** Ein Dialog listet die Sicherungen (Zeitpunkt, Operation, Zahl der Dateien). Das Wiederherstellen einer Sicherung stellt die Metadaten und bei Umbenennungen die alten Namen wieder her (sofern frei), aktualisiert Datenbank und Galerie und meldet übersprungene Dateien.
 - **AC-10** Es bleiben die 20 neuesten Sicherungen erhalten; ältere werden beim Start einer neuen Operation gelöscht.
 - **AC-11** Sicherung und Wiederherstellung laufen außerhalb des GUI-Threads.
+- **AC-12** Ein per „Album entfernen“ entfernter Unterordner eines rekursiv geöffneten Wurzelordners erscheint nach einem Neustart, durch die Überwachung oder einen Scan nicht wieder. Öffnet der Nutzer diesen Ordner oder einen übergeordneten Ordner erneut, entfallen die Ausschlüsse darin.
