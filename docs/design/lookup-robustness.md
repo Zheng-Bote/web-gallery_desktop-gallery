@@ -10,6 +10,7 @@ touches:
   - src/regeocode/http_client.cpp
   - include/regeocode/http_client.hpp
   - src/regeocode/quota_manager.cpp
+  - include/regeocode/quota_manager.hpp
   - src/UploadManager.cpp
   - include/UploadManager.hpp
   - CMakeLists.txt
@@ -85,7 +86,7 @@ signals:
 };
 ```
 
-`Configuration::quota_file_path` erhält als Vorgabe den leeren String; die Auflösung übernimmt `resolve_quota_path`. Die Vorgabe `"quota_status.json"` in den Konstruktoren von `ReverseGeocoder` und `QuotaManager` bleibt für andere Aufrufer unverändert.
+`Configuration::quota_file_path` erhält als Vorgabe den leeren String; die Auflösung übernimmt `resolve_quota_path`. Die Konstruktoren von `ReverseGeocoder` und `QuotaManager` nehmen den Pfad als `std::filesystem::path` (Windows: keine Umkodierung über die ANSI-Codepage); ein `std::string` wird weiter implizit umgewandelt, die Vorgabe `"quota_status.json"` bleibt.
 
 ## Datenmodell
 

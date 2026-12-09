@@ -10,6 +10,7 @@ touches:
   - src/regeocode/http_client.cpp
   - include/regeocode/http_client.hpp
   - src/regeocode/quota_manager.cpp
+  - include/regeocode/quota_manager.hpp
   - src/UploadManager.cpp
   - include/UploadManager.hpp
   - CMakeLists.txt
