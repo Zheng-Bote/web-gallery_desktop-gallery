@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-09
 supersedes: []
 references: [sdd.config.yaml, docs/adr/0002-sdd-config-layers-excludes.md]
