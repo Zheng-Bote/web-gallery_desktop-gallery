@@ -27,7 +27,7 @@ Baut auf `lookup-robustness` auf (Qt-Test-Target unter `tests/`); der Branch wir
 
 ### Wurzelordner speichern (AC-1 bis AC-4)
 
-- Gespeichert wird in der vorhandenen `QSettings`-Datei (`m_settings`, `desktop-gallery.ini`) als Array `Navigation/roots` mit den Schlüsseln `path` (absolut, `QDir::cleanPath`) und `recursive` (bool). Die Reihenfolge ist die Reihenfolge des Öffnens.
+- Gespeichert wird in der vorhandenen `QSettings`-Datei (`m_settings`, `desktop-gallery.ini`) als Array `Navigation/roots` mit den Schlüsseln `path` (absolut, `QDir::cleanPath`) und `recursive` (bool). Die Reihenfolge ist die Reihenfolge des Öffnens. Vor dem Schreiben wird `Navigation/roots` entfernt (`m_settings->remove`), sonst blieben Einträge über der neuen Länge in der INI stehen. Alle Vergleiche und das `Qt::UserRole` der Baumeinträge benutzen dieselbe Normalform `QDir::cleanPath(QDir(path).absolutePath())`, auch für aus der INI gelesene Pfade.
 - Neue private Methoden in `MainWindow`:
   - `QList<RootFolder> loadRootFolders() const` und `void saveRootFolders(const QList<RootFolder> &roots)`, mit `struct RootFolder { QString path; bool recursive; };` in `MainWindow.hpp`.
   - `void rememberRootFolder(const QString &path, bool recursive)`: ersetzt einen vorhandenen Eintrag mit gleichem Pfad (Modus aktualisieren, Position behalten) oder hängt an.
@@ -43,7 +43,7 @@ Baut auf `lookup-robustness` auf (Qt-Test-Target unter `tests/`); der Branch wir
 - Neue Klasse `GalleryModel : public QSqlQueryModel` (`include/GalleryModel.hpp`, `src/GalleryModel.cpp`), nur lesend:
   - `void setFolder(const QString &folderPath)`: merkt den Pfad und ruft `select()`.
   - `void clearFolder()`: leert die Anzeige (kein Ordner gewählt) und ruft `select()`.
-  - `bool select()`: führt `SELECT * FROM images WHERE folder_path = :folder` mit `prepare()`/`bindValue()` auf `DatabaseManager::instance().getDb()` aus und übergibt die Abfrage per `setQuery(std::move(query))`. Ohne Ordner wird keine Abfrage ausgeführt und das Modell geleert (`clear()` bzw. `setQuery` mit leerem Ergebnis). Fehler werden mit `qWarning()` protokolliert.
+  - `bool select()`: führt `SELECT * FROM images WHERE folder_path = :folder` mit `prepare()`/`bindValue()` auf `DatabaseManager::instance().getDb()` aus und übergibt die Abfrage per `setQuery(std::move(query))`. Ohne Ordner führt es `SELECT * FROM images WHERE 1 = 0` aus: das Ergebnis ist leer, aber das Modell kennt die Spalten der Tabelle. `clear()` hinterließe `columnCount() == 0`, und `QListView::setModelColumn(2)` würde dann stillschweigend ignoriert (die Galerie zeigte die `id` statt `filename`). `clear()` nur, wenn die Abfrage fehlschlägt. Fehler werden mit `qWarning()` protokolliert.
   - `SELECT *` hält die Spaltenreihenfolge der Tabelle bei; die bestehenden Zugriffe per Spaltenindex (`1` = `path`, `8` = `copyright`, `9` = `gps_decimal`) und `setModelColumn(2)` bleiben gültig.
 - `MainWindow::m_galleryModel` wird `GalleryModel *`. Ersetzungen:
   - `setTable("images"); setFilter("1 = 0"); select();` → `clearFolder()`.
