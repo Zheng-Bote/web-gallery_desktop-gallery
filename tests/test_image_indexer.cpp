@@ -17,8 +17,10 @@
 #include <QtTest>
 
 #include <QApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QSet>
 #include <QSignalSpy>
@@ -28,7 +30,9 @@
 #include <QTemporaryDir>
 
 #include "DatabaseManager.hpp"
+#include "ImageFormats.hpp"
 #include "ImageIndexer.hpp"
+#include "rz_photo.hpp"
 
 namespace {
 /// Write a small valid JPEG into dir/name and return its cleaned path.
@@ -60,6 +64,16 @@ QSet<QString> changedSet(const QSignalSpy &spy) {
     paths.insert(path);
   return paths;
 }
+
+/// The stored file_mtime of a path, or -1 when it is not indexed.
+qint64 indexedMtime(const QString &path) {
+  QSqlQuery query(DatabaseManager::instance().getDb());
+  query.prepare("SELECT file_mtime FROM images WHERE path = ?;");
+  query.bindValue(0, path);
+  if (query.exec() && query.next())
+    return query.value(0).toLongLong();
+  return -1;
+}
 } // namespace
 
 class TestImageIndexer : public QObject {
@@ -77,6 +91,9 @@ private slots:
   void skipsExcluded_ac12();
   void excludedPrefixCollision_ac12();
   void excludedAreaNotDeleted_ac12();
+
+  void dropsWebp_ac2();
+  void sidecarChange_ac6();
 };
 
 void TestImageIndexer::initTestCase() {
@@ -352,6 +369,79 @@ void TestImageIndexer::excludedAreaNotDeleted_ac12() {
   QVERIFY(paths.contains(nestedPath));
   QCOMPARE(changedSpy.count(), 1);
   QVERIFY(!changedSet(changedSpy).contains(nestedPath));
+}
+
+void TestImageIndexer::dropsWebp_ac2() {
+  // image-formats-heic AC-2: a WebP row from an older scan is not seen by the
+  // new filters and is removed by the delete pass of the complete scan.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  QDir root(temp.path());
+  const QString webp = QDir::cleanPath(root.filePath("old.webp"));
+  QFile file(webp);
+  QVERIFY(file.open(QIODevice::WriteOnly));
+  const QByteArray payload("not an image");
+  QCOMPARE(file.write(payload), payload.size());
+  file.close();
+
+  // Simulate the row that the previous version stored for the WebP file.
+  QSqlQuery insert(DatabaseManager::instance().getDb());
+  QVERIFY(insert.prepare("INSERT INTO images "
+                         "(path, filename, folder_path, file_size, file_mtime) "
+                         "VALUES (?, ?, ?, ?, ?);"));
+  insert.bindValue(0, webp);
+  insert.bindValue(1, QStringLiteral("old.webp"));
+  insert.bindValue(2, QDir::cleanPath(root.absolutePath()));
+  insert.bindValue(3, payload.size());
+  insert.bindValue(4, QFileInfo(webp).lastModified().toSecsSinceEpoch());
+  QVERIFY2(insert.exec(), qPrintable(insert.lastError().text()));
+  QVERIFY(indexedPaths().contains(webp));
+
+  ImageIndexer scan(root.path(), true);
+  QSignalSpy changedSpy(&scan, &ImageIndexer::filesChanged);
+  scan.run();
+
+  QCOMPARE(changedSpy.count(), 1);
+  QVERIFY(changedSet(changedSpy).contains(webp));
+  QVERIFY(!indexedPaths().contains(webp));
+}
+
+void TestImageIndexer::sidecarChange_ac6() {
+  // image-formats-heic AC-6: when only the sidecar changes, the incremental
+  // scan sees the image as changed because file_mtime is the maximum of image
+  // and sidecar.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  QDir root(temp.path());
+  const QString source = QStringLiteral(TEST_DATA_DIR "/sample.heic");
+  const QString heic = QDir::cleanPath(root.filePath("sample.heic"));
+  QVERIFY(QFile::copy(source, heic));
+
+  ImageIndexer firstScan(root.path(), true);
+  firstScan.run();
+  QVERIFY(indexedPaths().contains(heic));
+  const qint64 imageMtime = QFileInfo(heic).lastModified().toSecsSinceEpoch();
+  QCOMPARE(indexedMtime(heic), imageMtime);
+
+  Photo writer(heic);
+  QVERIFY(writer.writeXmp(QStringLiteral("Xmp.dc.title"),
+                          QStringLiteral("Sidecar Title")));
+  const QString sidecar = ImageFormats::sidecarPath(heic);
+  QVERIFY(QFile::exists(sidecar));
+  const QDateTime sidecarTime = QDateTime::fromSecsSinceEpoch(imageMtime + 120);
+  QFile sidecarFile(sidecar);
+  QVERIFY(sidecarFile.open(QIODevice::ReadWrite));
+  QVERIFY(sidecarFile.setFileTime(sidecarTime,
+                                  QFileDevice::FileModificationTime));
+  sidecarFile.close();
+
+  ImageIndexer secondScan(root.path(), true);
+  QSignalSpy changedSpy(&secondScan, &ImageIndexer::filesChanged);
+  secondScan.run();
+
+  QCOMPARE(changedSpy.count(), 1);
+  QVERIFY(changedSet(changedSpy).contains(heic));
+  QCOMPARE(indexedMtime(heic), sidecarTime.toSecsSinceEpoch());
 }
 
 int main(int argc, char *argv[]) {
