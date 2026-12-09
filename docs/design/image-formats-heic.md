@@ -59,7 +59,7 @@ bool canDecode(const QString &path);               // QImageReader::supportedIma
 
 ### Metadaten-Zugriff mit Sidecar (AC-4, AC-5)
 
-Neue Klasse in `rz_photo` (privat zu `Photo`, Header `include/rz_photo.hpp`):
+Neue Klasse in `rz_photo` (öffentlich im Header `include/rz_photo.hpp`, damit Tests `open()`/`save()` direkt prüfen; einziger Nutzer im Produktivcode ist `Photo`):
 
 ```cpp
 class MetadataHandle {
@@ -135,6 +135,7 @@ Test-HEIC: eine kleine Datei unter `tests/data/` (z. B. mit `heif-enc` aus einem
 - **Überwachung (Paket 6):** Das Sidecar wird über eine temporäre Datei und `rename` geschrieben; das ändert den Ordner, also meldet der Watcher die Änderung, und der Scan erkennt sie über `file_mtime` = max(Bild, Sidecar) (AC-6). `.xmp`-Dateien sind keine Bilder und tauchen in `filesChanged` nur über ihr Bild auf: Der Indexer meldet den Bildpfad.
 - **Löschen nicht gesehener Zeilen (Paket 6):** Mit den neuen Filtern sieht der Indexer `*.webp` nicht mehr; deren Zeilen löscht der vorhandene Löschlauf (AC-2). Er läuft nur nach vollständigen Scans und spart ausgeschlossene Bereiche aus.
 - **Sicherung (Paket 6):** `MetadataBackup::backupMetadata` und `restore` unterscheiden nach `ImageFormats::metadataWrite(path)`. Für `Sidecar` gilt der Abschnitt „Index, Umbenennen, Sicherung“; der Manifest-Eintrag hat dann `sidecar` statt `exv`. `countManifestEntries()` zählt Zeilen mit `file` unabhängig davon. Beim Zurückbenennen (`renamedFrom`) wird ein vorhandenes Sidecar mitgenommen.
+- **Löschen von Werten bei HEIC/HEIF:** Ein Wert, der eingebettet in der HEIC-Datei steht, lässt sich über das Sidecar überschreiben, aber nicht entfernen; beim nächsten Lesen erscheint er wieder. Das ist eine Folge von ADR 0004 (die Datei bleibt unverändert) und wird im README genannt.
 - **Worker und Dialoge:** Neue Worker nutzen `QCoreApplication::instance()` als `invokeMethod`-Kontext; Fortschrittsdialoge werden mit `reset()` geschlossen (Paket 1).
 
 ## Entscheidungen
