@@ -76,6 +76,7 @@ private slots:
   void cancelledScanDeletesNothing_ac3();
   void skipsExcluded_ac12();
   void excludedPrefixCollision_ac12();
+  void excludedAreaNotDeleted_ac12();
 };
 
 void TestImageIndexer::initTestCase() {
@@ -316,6 +317,41 @@ void TestImageIndexer::excludedPrefixCollision_ac12() {
   const QSet<QString> paths = indexedPaths();
   QVERIFY(!paths.contains(skippedPath));
   QVERIFY(paths.contains(keptPath));
+}
+
+void TestImageIndexer::excludedAreaNotDeleted_ac12() {
+  // folder-watch-and-metadata-backup AC-12: deletion spares excluded areas.
+  // Rows below an exclusion belong to a root the user opened there (here
+  // root/skip/sub); a recursive scan of root with root/skip excluded keeps
+  // them, because the parent must not delete rows it never scans.
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  QDir root(temp.path());
+  QVERIFY(root.mkdir("skip"));
+  QVERIFY(root.mkdir("skip/sub"));
+  QDir subDir(root.filePath("skip/sub"));
+
+  QString rootPath;
+  QString nestedPath;
+  QVERIFY(writeJpeg(root, "keep.jpg", &rootPath));
+  QVERIFY(writeJpeg(subDir, "deep.jpg", &nestedPath));
+
+  // As if the user opened root/skip/sub as its own root.
+  ImageIndexer subScan(subDir.absolutePath(), true);
+  subScan.run();
+  QVERIFY(indexedPaths().contains(nestedPath));
+
+  const QStringList excluded = {QDir::cleanPath(root.filePath("skip"))};
+  ImageIndexer scan(root.path(), true, excluded);
+  QSignalSpy changedSpy(&scan, &ImageIndexer::filesChanged);
+  scan.run();
+
+  const QSet<QString> paths = indexedPaths();
+  QCOMPARE(paths.size(), 2);
+  QVERIFY(paths.contains(rootPath));
+  QVERIFY(paths.contains(nestedPath));
+  QCOMPARE(changedSpy.count(), 1);
+  QVERIFY(!changedSet(changedSpy).contains(nestedPath));
 }
 
 int main(int argc, char *argv[]) {

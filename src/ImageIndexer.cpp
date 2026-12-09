@@ -222,6 +222,13 @@ void ImageIndexer::run() {
         if (seenPaths.contains(path)) {
           continue;
         }
+        // folder-watch-and-metadata-backup AC-12: a row at or below an
+        // excluded folder is not part of the scan, even though it lies in the
+        // scan area. "Album entfernen" already deleted the rows it owns, so the
+        // remaining ones belong to a root the user opened below the exclusion.
+        if (isExcluded(path)) {
+          continue;
+        }
         const QString folder = QDir::cleanPath(QFileInfo(path).absolutePath());
         const bool inScanArea =
             folder == dir || (m_recursive && folder.startsWith(prefix));
