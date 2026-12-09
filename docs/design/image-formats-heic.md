@@ -139,7 +139,7 @@ Test-HEIC: eine kleine Datei unter `tests/data/` (z. B. mit `heif-enc` aus einem
 2. Exif und IPTC: Der vollständige Schnappschuss und der vollständige aktuelle Stand werden je mit `copyExifToXmp`/`copyIptcToXmp` in ein eigenes XMP abgebildet (so entstehen GPS-Werte mit ihren Ref-Einträgen und mehrwertige Schlüssel korrekt). Jeder Schlüssel, dessen Werteliste sich zwischen beiden Abbildungen unterscheidet, wird im Ausgangs-XMP durch alle aktuellen Werte ersetzt; jeder Schlüssel, der nur in der Abbildung des Schnappschusses vorkommt, wird entfernt.
 3. XMP: ebenso zwischen Schnappschuss und aktuellem XMP, zuletzt angewendet; ausdrückliche XMP-Änderungen haben Vorrang.
 4. Ein eingebetteter Wert bleibt bestehen, wenn er entfernt wird (siehe „Löschen von Werten bei HEIC/HEIF“).
-5. Geschrieben wird atomar mit `QSaveFile` (XMP-Paket über `Exiv2::XmpParser::encode`), ohne das alte Sidecar vorher zu löschen; ebenso das Zurückkopieren in `MetadataBackup::restore`.
+5. Geschrieben wird atomar mit `QSaveFile` (XMP-Paket über `Exiv2::XmpParser::encode`), ohne das alte Sidecar vorher zu löschen; ebenso das Zurückkopieren in `MetadataBackup::restore`. Bleibt nach dem Abgleich kein XMP-Eintrag übrig, wird das Sidecar gelöscht statt leer geschrieben (eine leere Datei kann Exiv2 nicht öffnen); dann gelten wieder die eingebetteten Werte.
 6. Nach erfolgreichem Schreiben werden Schnappschüsse und das Sidecar-XMP des Handles auf den geschriebenen Stand gesetzt, sodass ein weiteres `save()` nur neue Änderungen überträgt.
 
 **Anzeigetext von XMP-Werten.** `LangAlt`-Werte (z. B. `Xmp.dc.rights`) liefern für Galerie, Einzelansicht und `readSummary()` den Eintrag `x-default` (sonst den ersten), ohne das Präfix `lang="x-default"`.
