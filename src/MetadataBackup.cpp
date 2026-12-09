@@ -17,6 +17,8 @@
  */
 #include "MetadataBackup.hpp"
 
+#include "ImageFormats.hpp"
+
 #include <QDebug>
 #include <QDir>
 #include <QFile>
@@ -107,6 +109,25 @@ int countManifestEntries(const QString &dir) {
     ++count;
   }
   return count;
+}
+
+/// Copy @p source over @p target atomically: write a temporary file next to
+/// the target and rename it into place. A half-written sidecar is never left
+/// behind.
+bool copyAtomic(const QString &source, const QString &target) {
+  const QString temp = target + QStringLiteral(".tmp");
+  QFile::remove(temp);
+  if (!QFile::copy(source, temp))
+    return false;
+  if (QFile::exists(target) && !QFile::remove(target)) {
+    QFile::remove(temp);
+    return false;
+  }
+  if (!QFile::rename(temp, target)) {
+    QFile::remove(temp);
+    return false;
+  }
+  return true;
 }
 
 /// Parse the time stamp and operation out of a backup directory name.
@@ -202,9 +223,42 @@ bool MetadataBackup::backupMetadata(const QString &path) {
   // Hold the lock for the whole entry: the counter and the manifest append
   // must stay in step even if several workers share this instance.
   std::lock_guard<std::mutex> lock(m_state->mutex);
-  const QString exvName =
-      QStringLiteral("%1.exv").arg(m_state->counter + 1, 6, 10,
-                                   QLatin1Char('0'));
+  const QString number =
+      QStringLiteral("%1").arg(m_state->counter + 1, 6, 10, QLatin1Char('0'));
+
+  // image-formats-heic AC-8: for sidecar formats the sidecar itself is backed
+  // up, or its absence is recorded. The image file is never copied.
+  if (ImageFormats::metadataWrite(path) ==
+      ImageFormats::MetadataWrite::Sidecar) {
+    const QString sidecar = ImageFormats::sidecarPath(path);
+    const QString sidecarName = number + QStringLiteral(".xmp");
+    const QString sidecarPath = QDir(m_state->dir).filePath(sidecarName);
+
+    QJsonObject entry;
+    entry.insert(QStringLiteral("file"), path);
+    if (QFile::exists(sidecar)) {
+      QFile::remove(sidecarPath);
+      if (!QFile::copy(sidecar, sidecarPath)) {
+        qWarning() << "[Backup] Cannot copy the sidecar for" << path;
+        return false;
+      }
+      entry.insert(QStringLiteral("sidecar"), sidecarName);
+    } else {
+      entry.insert(QStringLiteral("sidecar"), QJsonValue(QJsonValue::Null));
+    }
+
+    QString error;
+    if (!appendJsonLine(manifestPath(m_state->dir), entry, &error)) {
+      qWarning() << "[Backup] Cannot append manifest entry:" << error;
+      QFile::remove(sidecarPath);
+      return false;
+    }
+
+    ++m_state->counter;
+    return true;
+  }
+
+  const QString exvName = number + QStringLiteral(".exv");
   const QString exvPath = QDir(m_state->dir).filePath(exvName);
 
   try {
@@ -331,7 +385,36 @@ MetadataBackup::restore(const QString &backupDir) {
     if (file.isEmpty())
       continue;
 
-    if (entry.contains(QStringLiteral("exv"))) {
+    if (entry.contains(QStringLiteral("sidecar"))) {
+      // image-formats-heic AC-8: restore the sidecar copy, or delete a sidecar
+      // that the operation created when there was none before.
+      if (!QFile::exists(file)) {
+        result.skipped.append(file);
+        continue;
+      }
+      const QJsonValue sidecarValue = entry.value(QStringLiteral("sidecar"));
+      const QString target = ImageFormats::sidecarPath(file);
+      if (sidecarValue.isNull()) {
+        if (QFile::exists(target) && !QFile::remove(target)) {
+          qWarning() << "[Backup] Cannot remove the sidecar for" << file;
+          result.skipped.append(file);
+          continue;
+        }
+      } else if (sidecarValue.isString()) {
+        const QString source =
+            QDir(backupDir).filePath(sidecarValue.toString());
+        if (!QFile::exists(source) || !copyAtomic(source, target)) {
+          qWarning() << "[Backup] Cannot restore the sidecar for" << file;
+          result.skipped.append(file);
+          continue;
+        }
+      } else {
+        result.skipped.append(file);
+        continue;
+      }
+      ++result.restored;
+      result.changedPaths.append(file);
+    } else if (entry.contains(QStringLiteral("exv"))) {
       const QString exvPath =
           QDir(backupDir).filePath(entry.value(QStringLiteral("exv")).toString());
       if (!QFile::exists(file) || !QFile::exists(exvPath)) {
@@ -368,6 +451,16 @@ MetadataBackup::restore(const QString &backupDir) {
         continue;
       }
       if (!QFile::rename(file, oldPath)) {
+        result.skipped.append(file);
+        continue;
+      }
+      // image-formats-heic AC-8: renaming back takes the sidecar along.
+      const QString newSidecar = ImageFormats::sidecarPath(file);
+      const QString oldSidecar = ImageFormats::sidecarPath(oldPath);
+      if (QFile::exists(newSidecar) &&
+          !QFile::rename(newSidecar, oldSidecar)) {
+        qWarning() << "[Backup] Cannot move the sidecar back for" << file;
+        QFile::rename(oldPath, file);
         result.skipped.append(file);
         continue;
       }

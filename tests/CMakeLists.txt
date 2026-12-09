@@ -118,11 +118,14 @@ add_test(NAME test_metadata_handle COMMAND test_metadata_handle)
 
 # --- folder-watch-and-metadata-backup AC-7, AC-8, AC-9, AC-10: backup
 # failure handling, round trip, restore of renames and missing files, pruning.
+# image-formats-heic AC-8 adds the sidecar backup (HEIC fixture under data/).
 # The dialog and the responsiveness (AC-11) are checked manually. ---
 add_executable(
   test_metadata_backup
   test_metadata_backup.cpp
+  ${CMAKE_SOURCE_DIR}/include/ImageFormats.hpp
   ${CMAKE_SOURCE_DIR}/include/MetadataBackup.hpp
+  ${CMAKE_SOURCE_DIR}/src/ImageFormats.cpp
   ${CMAKE_SOURCE_DIR}/src/MetadataBackup.cpp)
 target_link_libraries(
   test_metadata_backup
@@ -130,4 +133,7 @@ target_link_libraries(
           Qt6::Core
           Qt6::Gui
           Exiv2::exiv2lib)
+target_compile_definitions(
+  test_metadata_backup PRIVATE
+  TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 add_test(NAME test_metadata_backup COMMAND test_metadata_backup)
